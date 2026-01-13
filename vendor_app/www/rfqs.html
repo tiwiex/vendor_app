@@ -33,6 +33,13 @@
 				{% if rfq.first_item_name %}
 				<span style="color: var(--text-secondary); font-size: 0.9rem;">{{ rfq.first_item_name }}</span>
 				{% endif %}
+				{% if rfq.submitted_quotation_name %}
+				<div style="margin-top: 0.25rem;">
+					<a href="{{ rfq.submitted_quotation_url }}" style="color: var(--primary-color); text-decoration: none; font-size: 0.85rem;">
+						/ {{ rfq.submitted_quotation_name }}
+					</a>
+				</div>
+				{% endif %}
 			</div>
 		</div>
 	</li>

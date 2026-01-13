@@ -67,6 +67,41 @@ def get_context(context):
 	# Check if there's a submitted quotation
 	has_submitted_quotation = any(q.get("is_submitted") for q in existing_quotations)
 	
+	# Get submitted quotation details for read-only display
+	submitted_quotation = None
+	submitted_quotation_items_map = {}  # Map of idx -> rate for easy template access
+	if has_submitted_quotation:
+		submitted_quotation_dict = next((q for q in existing_quotations if q.get("is_submitted")), None)
+		if submitted_quotation_dict:
+			# Load full quotation document with items
+			try:
+				sq_doc = frappe.get_doc("Supplier Quotation", submitted_quotation_dict["name"])
+				submitted_quotation = {
+					"name": sq_doc.name,
+					"terms": sq_doc.terms or "",
+					"currency": sq_doc.currency,
+					"items": []
+				}
+				# Map quotation items to RFQ items by idx
+				for sq_item in sq_doc.items:
+					# Find matching RFQ item
+					for rfq_item in rfq_doc.items:
+						if rfq_item.name == sq_item.request_for_quotation_item:
+							submitted_quotation["items"].append({
+								"idx": rfq_item.idx,
+								"rate": sq_item.rate,
+								"qty": sq_item.qty
+							})
+							# Also create a map for easy template access
+							submitted_quotation_items_map[rfq_item.idx] = {
+								"rate": sq_item.rate,
+								"qty": sq_item.qty
+							}
+							break
+			except Exception as e:
+				frappe.log_error(f"Error loading submitted quotation {submitted_quotation_dict['name']}: {e}", "RFQ Detail Page")
+				pass
+	
 	# Get draft quotation if exists (for editing)
 	# Check if draft name is provided in URL
 	draft_name = frappe.form_dict.get("draft")
@@ -131,6 +166,8 @@ def get_context(context):
 	context.currency_options = currency_options
 	context.existing_quotations = existing_quotations
 	context.has_submitted_quotation = has_submitted_quotation
+	context.submitted_quotation = submitted_quotation
+	context.submitted_quotation_items_map = submitted_quotation_items_map
 	context.draft_quotation = draft_quotation
 	context.draft_quotation_data = draft_quotation_data
 	context.pathname = "rfqs"

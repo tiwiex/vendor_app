@@ -97,7 +97,8 @@ def create_and_submit_quotation(quotation_data):
 @frappe.whitelist()
 def create_draft_quotation(quotation_data):
 	"""
-	Create a draft Supplier Quotation from RFQ (without submitting)
+	Create or update a draft Supplier Quotation from RFQ (without submitting)
+	If a draft already exists for this RFQ and supplier, it will be updated instead of creating a new one
 	"""
 	try:
 		# Handle both dict and JSON string
@@ -110,31 +111,45 @@ def create_draft_quotation(quotation_data):
 		if not suppliers or quotation_data.get("supplier") not in suppliers:
 			frappe.throw(_("You don't have permission to create quotations for this supplier"), frappe.PermissionError)
 		
-		# Get currency if not provided
-		currency = quotation_data.get("currency") or get_party_account_currency(
-			"Supplier", quotation_data.get("supplier"), quotation_data.get("company")
-		)
+		rfq_name = quotation_data.get("rfq_name")
+		supplier = quotation_data.get("supplier")
 		
-		# Get buying price list if not provided
-		buying_price_list = quotation_data.get("buying_price_list") or frappe.db.get_value(
-			"Buying Settings", None, "buying_price_list"
-		)
+		# Check if a draft quotation already exists for this RFQ and supplier
+		existing_draft = None
+		if rfq_name:
+			existing_drafts = frappe.db.sql("""
+				SELECT DISTINCT sq.name
+				FROM `tabSupplier Quotation` sq
+				INNER JOIN `tabSupplier Quotation Item` sqi ON sqi.parent = sq.name
+				WHERE sq.supplier = %(supplier)s
+				AND sq.docstatus = 0
+				AND sqi.request_for_quotation = %(rfq)s
+				LIMIT 1
+			""", {"supplier": supplier, "rfq": rfq_name}, as_dict=1)
+			
+			if existing_drafts:
+				existing_draft = existing_drafts[0].name
 		
-		# Create Supplier Quotation document
-		sq_doc = frappe.get_doc({
-			"doctype": "Supplier Quotation",
-			"supplier": quotation_data.get("supplier"),
-			"company": quotation_data.get("company"),
-			"currency": currency,
-			"buying_price_list": buying_price_list,
-			"transaction_date": nowdate(),
-			"terms": quotation_data.get("terms", ""),
-		})
-		
-		# Add items
-		for item_data in quotation_data.get("items", []):
-			if item_data.get("qty", 0) > 0:
-				item_row = sq_doc.append("items", {
+		# If draft exists, update it instead of creating new
+		if existing_draft:
+			# Use update_draft_quotation logic
+			sq_doc = frappe.get_doc("Supplier Quotation", existing_draft)
+			
+			if sq_doc.docstatus != 0:
+				frappe.throw(_("Only draft quotations can be updated"), frappe.PermissionError)
+			
+			if sq_doc.supplier != supplier:
+				frappe.throw(_("You don't have permission to update this draft"), frappe.PermissionError)
+			
+			# Update quotation fields
+			sq_doc.terms = quotation_data.get("terms", "")
+			sq_doc.currency = quotation_data.get("currency") or sq_doc.currency
+			sq_doc.items = []  # Clear existing items to re-add
+			
+			# Add/update items
+			for item_data in quotation_data.get("items", []):
+				# For drafts, include all items even if rate is 0
+				sq_doc.append("items", {
 					"item_code": item_data.get("item_code"),
 					"item_name": item_data.get("item_name"),
 					"description": item_data.get("description", ""),
@@ -147,13 +162,70 @@ def create_draft_quotation(quotation_data):
 					"material_request": item_data.get("material_request", ""),
 					"material_request_item": item_data.get("material_request_item", ""),
 					"request_for_quotation_item": item_data.get("name"),
-					"request_for_quotation": item_data.get("parent"),
+					"request_for_quotation": rfq_name,
 					"supplier_part_no": frappe.db.get_value(
 						"Item Supplier",
-						{"parent": item_data.get("item_code"), "supplier": quotation_data.get("supplier")},
+						{"parent": item_data.get("item_code"), "supplier": supplier},
 						"supplier_part_no"
 					) or "",
 				})
+			
+			sq_doc.flags.ignore_permissions = True
+			sq_doc.run_method("set_missing_values")
+			sq_doc.save()
+			frappe.db.commit()
+			
+			return {
+				"success": True,
+				"quotation_name": sq_doc.name,
+				"message": _("Quotation {0} updated successfully").format(sq_doc.name)
+			}
+		
+		# Create new draft if none exists
+		# Get currency if not provided
+		currency = quotation_data.get("currency") or get_party_account_currency(
+			"Supplier", supplier, quotation_data.get("company")
+		)
+		
+		# Get buying price list if not provided
+		buying_price_list = quotation_data.get("buying_price_list") or frappe.db.get_value(
+			"Buying Settings", None, "buying_price_list"
+		)
+		
+		# Create Supplier Quotation document
+		sq_doc = frappe.get_doc({
+			"doctype": "Supplier Quotation",
+			"supplier": supplier,
+			"company": quotation_data.get("company"),
+			"currency": currency,
+			"buying_price_list": buying_price_list,
+			"transaction_date": nowdate(),
+			"terms": quotation_data.get("terms", ""),
+		})
+		
+		# Add items
+		for item_data in quotation_data.get("items", []):
+			# For drafts, include all items even if rate is 0
+			sq_doc.append("items", {
+				"item_code": item_data.get("item_code"),
+				"item_name": item_data.get("item_name"),
+				"description": item_data.get("description", ""),
+				"qty": item_data.get("qty"),
+				"rate": item_data.get("rate"),
+				"uom": item_data.get("uom"),
+				"conversion_factor": item_data.get("conversion_factor", 1),
+				"stock_qty": item_data.get("stock_qty", item_data.get("qty") * item_data.get("conversion_factor", 1)),
+				"warehouse": item_data.get("warehouse", ""),
+				"material_request": item_data.get("material_request", ""),
+				"material_request_item": item_data.get("material_request_item", ""),
+				"request_for_quotation_item": item_data.get("name"),
+				"request_for_quotation": rfq_name,
+				"supplier_part_no": frappe.db.get_value(
+					"Item Supplier",
+					{"parent": item_data.get("item_code"), "supplier": supplier},
+					"supplier_part_no"
+				) or "",
+			})
 		
 		# Set missing values
 		sq_doc.flags.ignore_permissions = True
@@ -203,24 +275,28 @@ def update_draft_quotation(quotation_name, quotation_data):
 		if "terms" in quotation_data:
 			sq_doc.terms = quotation_data.get("terms", "")
 		
+		# Update currency if provided
+		if "currency" in quotation_data:
+			sq_doc.currency = quotation_data.get("currency")
+		
 		# Clear existing items and add new ones
 		sq_doc.items = []
 		for item_data in quotation_data.get("items", []):
-			if item_data.get("qty", 0) > 0:
-				item_row = sq_doc.append("items", {
-					"item_code": item_data.get("item_code"),
-					"item_name": item_data.get("item_name"),
-					"description": item_data.get("description", ""),
-					"qty": item_data.get("qty"),
-					"rate": item_data.get("rate"),
-					"uom": item_data.get("uom"),
-					"conversion_factor": item_data.get("conversion_factor", 1),
-					"stock_qty": item_data.get("stock_qty", item_data.get("qty") * item_data.get("conversion_factor", 1)),
-					"warehouse": item_data.get("warehouse", ""),
-					"material_request": item_data.get("material_request", ""),
-					"material_request_item": item_data.get("material_request_item", ""),
-					"request_for_quotation_item": item_data.get("name"),
-					"request_for_quotation": item_data.get("parent"),
+			# For drafts, include all items even if rate is 0
+			sq_doc.append("items", {
+				"item_code": item_data.get("item_code"),
+				"item_name": item_data.get("item_name"),
+				"description": item_data.get("description", ""),
+				"qty": item_data.get("qty"),
+				"rate": item_data.get("rate"),
+				"uom": item_data.get("uom"),
+				"conversion_factor": item_data.get("conversion_factor", 1),
+				"stock_qty": item_data.get("stock_qty", item_data.get("qty") * item_data.get("conversion_factor", 1)),
+				"warehouse": item_data.get("warehouse", ""),
+				"material_request": item_data.get("material_request", ""),
+				"material_request_item": item_data.get("material_request_item", ""),
+				"request_for_quotation_item": item_data.get("name"),
+				"request_for_quotation": quotation_data.get("rfq_name") or item_data.get("parent"),
 					"supplier_part_no": frappe.db.get_value(
 						"Item Supplier",
 						{"parent": item_data.get("item_code"), "supplier": sq_doc.supplier},

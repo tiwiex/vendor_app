@@ -68,6 +68,13 @@ def get_supplier_quotations_for_supplier(supplier):
 			fields=["item_name"],
 			limit=1)
 		q.first_item_name = first_item[0].item_name if first_item else ""
+		
+		# Get RFQ reference from Supplier Quotation Item
+		rfq_item = frappe.get_all("Supplier Quotation Item",
+			filters={"parent": q.name},
+			fields=["request_for_quotation"],
+			limit=1)
+		q.rfq_reference = rfq_item[0].request_for_quotation if rfq_item and rfq_item[0].request_for_quotation else None
 	
 	return supplier_quotations
 

@@ -73,6 +73,30 @@ def get_rfqs_for_supplier(supplier):
 		rfq.first_item_name = first_item[0].item_name if first_item else ""
 		# Create URL-encoded link for this RFQ - ensure each RFQ gets its own URL
 		rfq.detail_url = "/rfq_detail?name=" + quote(rfq_name, safe='')
+		
+		# Get submitted quotation for this RFQ if exists
+		submitted_quotation = frappe.db.sql("""
+			SELECT DISTINCT
+				sq.name
+			FROM
+				`tabSupplier Quotation Item` sqi,
+				`tabSupplier Quotation` sq
+			WHERE
+				sq.supplier = %(supplier)s
+				AND sqi.request_for_quotation = %(rfq)s
+				AND sqi.parent = sq.name
+				AND sq.docstatus = 1
+			ORDER BY
+				sq.creation DESC
+			LIMIT 1
+		""", {"supplier": supplier, "rfq": rfq_name}, as_dict=1)
+		
+		if submitted_quotation:
+			rfq.submitted_quotation_name = submitted_quotation[0].name
+			rfq.submitted_quotation_url = "/supplier_quotation_detail?name=" + quote(submitted_quotation[0].name, safe='')
+		else:
+			rfq.submitted_quotation_name = None
+			rfq.submitted_quotation_url = None
 	
 	return rfqs
 

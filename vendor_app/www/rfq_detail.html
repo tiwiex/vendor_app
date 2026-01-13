@@ -23,48 +23,18 @@
 {% endblock %}
 
 {% block content %}
-<!-- Existing Quotations -->
-{% if existing_quotations %}
-<div style="margin-bottom: 1.5rem;">
-	<div style="background-color: #fafbfc; border: 1px solid var(--border-color); border-radius: 3px; padding: 1rem;">
-		<div style="font-weight: 600; margin-bottom: 0.75rem;">Existing Quotations:</div>
-		{% for quotation in existing_quotations %}
-		<div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; background-color: #fff; border: 1px solid var(--border-color); border-radius: 3px; margin-bottom: 0.5rem;">
-			<div>
-				<span style="font-weight: 600;">{{ quotation.name }}</span>
-				<div style="font-size: 0.85rem; color: var(--text-secondary); margin-top: 0.25rem;">
-					{{ quotation.formatted_date }} - {{ quotation.formatted_amount }}
-				</div>
-			</div>
-			<div style="display: flex; align-items: center; gap: 0.5rem;">
-				{% if quotation.is_submitted %}
-				<span class="badge bg-primary">Submitted</span>
-				{% elif quotation.is_draft %}
-				<span class="badge bg-secondary">Draft</span>
-				{% else %}
-				<span class="badge bg-secondary">{{ quotation.status }}</span>
-				{% endif %}
-				<a href="/supplier_quotation_detail?name={{ quotation.name }}" class="btn btn-sm btn-outline-primary">
-					View
-				</a>
-				{% if quotation.is_draft and not has_submitted_quotation %}
-				<button type="button" class="btn btn-sm btn-primary" onclick="loadDraftQuotation('{{ quotation.name }}')">
-					Edit
-				</button>
-				{% endif %}
-			</div>
-		</div>
-		{% endfor %}
-	</div>
+{% if has_submitted_quotation %}
+<!-- Read-only form when quotation is submitted -->
+<div style="background-color: #e7f3ff; border: 1px solid #b8daff; border-radius: 3px; padding: 1rem; margin-bottom: 1.5rem;">
+	<i class="fas fa-info-circle" style="margin-right: 0.5rem;"></i>
+	<strong>Quotation Submitted:</strong> A quotation has already been submitted for this RFQ. The form below is displayed in read-only mode.
+	{% if submitted_quotation %}
+	<a href="/supplier_quotation_detail?name={{ submitted_quotation.name }}" class="btn btn-sm btn-primary" style="margin-left: 1rem;">
+		View Quotation: {{ submitted_quotation.name }}
+	</a>
+	{% endif %}
 </div>
 {% endif %}
-
-{% if has_submitted_quotation %}
-<div style="background-color: #fff4cd; border: 1px solid #ffeaa7; border-radius: 3px; padding: 1rem; margin-bottom: 1.5rem;">
-	<i class="fas fa-info-circle" style="margin-right: 0.5rem;"></i>
-	<strong>Note:</strong> A quotation has already been submitted for this RFQ. You cannot create a new quotation.
-</div>
-{% else %}
 <!-- Items Form -->
 <div style="margin-top: 1rem;">
 	<div style="display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 1rem; padding: 0.75rem; background-color: #fafbfc; border-bottom: 1px solid var(--border-color); font-weight: 600; font-size: 0.9rem;">
@@ -104,11 +74,10 @@
 						class="form-control rfq-rate" 
 						id="rate-{{ item.idx }}"
 						data-idx="{{ item.idx }}"
-						value="0"
+						value="{% if has_submitted_quotation and submitted_quotation_items_map and item.idx in submitted_quotation_items_map %}{{ submitted_quotation_items_map[item.idx].rate or 0 }}{% elif draft_quotation_data and draft_quotation_data.items %}{{ (draft_quotation_data.items | selectattr('idx', 'equalto', item.idx) | first).rate or 0 }}{% else %}0{% endif %}"
 						min="0"
 						step="0.01"
-						required
-						style="text-align: right;"
+						{% if has_submitted_quotation %}readonly style="text-align: right; background-color: #e9ecef; cursor: not-allowed;"{% else %}required style="text-align: right;"{% endif %}
 					>
 				</div>
 				<div style="text-align: right;">
@@ -134,11 +103,11 @@
 			<select 
 				class="form-control" 
 				id="quotation_currency" 
-				required
-				style="max-width: 300px;"
+				{% if not has_submitted_quotation %}required{% else %}disabled{% endif %}
+				style="max-width: 300px; {% if has_submitted_quotation %}background-color: #e9ecef; cursor: not-allowed;{% endif %}"
 			>
 				{% for curr in currency_options %}
-				<option value="{{ curr.value }}" data-symbol="{{ curr.symbol }}" {% if curr.value == currency %}selected{% endif %}>
+				<option value="{{ curr.value }}" data-symbol="{{ curr.symbol }}" {% if has_submitted_quotation and submitted_quotation %}{% if curr.value == submitted_quotation.currency %}selected{% endif %}{% elif curr.value == currency %}selected{% endif %}>
 					{{ curr.label }}
 				</option>
 				{% endfor %}
@@ -158,12 +127,12 @@
 				class="form-control" 
 				id="terms" 
 				rows="3" 
-				style="height: 100px;"
-			></textarea>
+				{% if has_submitted_quotation %}readonly{% endif %}
+				style="height: 100px; {% if has_submitted_quotation %}background-color: #e9ecef; cursor: not-allowed;{% endif %}"
+			>{% if has_submitted_quotation and submitted_quotation %}{{ submitted_quotation.terms or "" }}{% elif draft_quotation_data %}{{ draft_quotation_data.terms }}{% endif %}</textarea>
 		</div>
 	</form>
 </div>
-{% endif %}
 
 <!-- Loading Overlay -->
 <div id="loading-overlay" class="spinner-overlay" style="display: none;">
@@ -190,6 +159,7 @@
 	// Draft quotation data if exists
 	const draftQuotation = {{ draft_quotation_data | tojson if draft_quotation_data else "null" }};
 	const hasSubmittedQuotation = {{ "true" if has_submitted_quotation else "false" }};
+	const submittedQuotation = {{ submitted_quotation | tojson if submitted_quotation else "null" }};
 
 	// Initialize RFQ form
 	document.addEventListener('DOMContentLoaded', function() {
@@ -197,54 +167,63 @@
 	});
 
 	function initializeRFQForm() {
-		// Currency dropdown change handler
-		const currencySelect = document.getElementById('quotation_currency');
-		if (currencySelect) {
-			currencySelect.addEventListener('change', function() {
-				const selectedOption = this.options[this.selectedIndex];
-				const symbol = selectedOption.getAttribute('data-symbol');
-				document.getElementById('currency-symbol').textContent = symbol;
-				calculateGrandTotal();
+		// Only attach event handlers if not in read-only mode
+		if (!hasSubmittedQuotation) {
+			// Currency dropdown change handler
+			const currencySelect = document.getElementById('quotation_currency');
+			if (currencySelect) {
+				currencySelect.addEventListener('change', function() {
+					const selectedOption = this.options[this.selectedIndex];
+					const symbol = selectedOption.getAttribute('data-symbol');
+					document.getElementById('currency-symbol').textContent = symbol;
+					calculateGrandTotal();
+				});
+			}
+			
+			// Calculate amounts on input change (only rate, quantity is readonly)
+			const rateInputs = document.querySelectorAll('.rfq-rate');
+			
+			rateInputs.forEach(input => {
+				input.addEventListener('input', function() {
+					calculateItemAmount(parseInt(this.dataset.idx));
+					calculateGrandTotal();
+				});
+				input.addEventListener('change', function() {
+					calculateItemAmount(parseInt(this.dataset.idx));
+					calculateGrandTotal();
+				});
 			});
-		}
-		
-		// Calculate amounts on input change (only rate, quantity is readonly)
-		const rateInputs = document.querySelectorAll('.rfq-rate');
-		
-		rateInputs.forEach(input => {
-			input.addEventListener('input', function() {
-				calculateItemAmount(parseInt(this.dataset.idx));
-				calculateGrandTotal();
-			});
-			input.addEventListener('change', function() {
-				calculateItemAmount(parseInt(this.dataset.idx));
-				calculateGrandTotal();
-			});
-		});
 
-		// Form submission
-		const form = document.getElementById('rfq-form');
-		form.addEventListener('submit', function(e) {
-			e.preventDefault();
-			submitQuotation();
-		});
-		
-		// Make Quotation button
-		const makeQuotationBtn = document.getElementById('make-quotation-btn');
-		if (makeQuotationBtn) {
-			makeQuotationBtn.addEventListener('click', function(e) {
-				e.preventDefault();
-				submitQuotation();
-			});
+			// Form submission
+			const form = document.getElementById('rfq-form');
+			if (form) {
+				form.addEventListener('submit', function(e) {
+					e.preventDefault();
+					submitQuotation();
+				});
+			}
+			
+			// Make Quotation button
+			const makeQuotationBtn = document.getElementById('make-quotation-btn');
+			if (makeQuotationBtn) {
+				makeQuotationBtn.addEventListener('click', function(e) {
+					e.preventDefault();
+					submitQuotation();
+				});
+			}
 		}
 
-		// Initial calculation
-		calculateGrandTotal();
-		
-		// Load draft quotation if exists
-		if (draftQuotation) {
+		// Load submitted quotation data if exists (read-only mode)
+		if (hasSubmittedQuotation && submittedQuotation) {
+			loadDraftQuotationData(submittedQuotation);
+		}
+		// Load draft quotation if exists (editable mode)
+		else if (draftQuotation) {
 			loadDraftQuotationData(draftQuotation);
 		}
+		
+		// Initial calculation
+		calculateGrandTotal();
 	}
 	
 	function loadDraftQuotationData(draftData) {
@@ -463,6 +442,7 @@
 			currency: selectedCurrency,
 			buying_price_list: rfqData.buying_price_list,
 			terms: document.getElementById('terms').value,
+			rfq_name: "{{ doc.name }}", // Include RFQ name for draft lookup
 			items: []
 		};
 
@@ -543,8 +523,15 @@
 				
 				if (data.message && data.message.success) {
 					showAlert('Draft quotation saved successfully!', 'success');
+					// Update draftQuotation name so subsequent saves will update instead of create
+					if (draftQuotation) {
+						draftQuotation.name = data.message.quotation_name;
+					} else {
+						// Create draftQuotation object if it doesn't exist
+						window.draftQuotation = { name: data.message.quotation_name };
+					}
 					setTimeout(function() {
-						window.location.reload();
+						window.location.href = `/rfq_detail?name={{ doc.name }}&draft=${encodeURIComponent(data.message.quotation_name)}`;
 					}, 1500);
 				} else {
 					const errorMsg = data.message && data.message.message ? data.message.message : 'Error saving draft. Please try again.';

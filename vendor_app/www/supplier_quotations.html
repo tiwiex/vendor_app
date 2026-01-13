@@ -12,7 +12,9 @@
 	{% for quotation in supplier_quotations %}
 	<li class="web-list-item">
 		<div>
-			<span class="indicator gray">{{ quotation.name }}</span>
+			<span class="indicator gray">
+				{{ quotation.name }}{% if quotation.rfq_reference %} / {{ quotation.rfq_reference }}{% endif %}
+			</span>
 			<div style="margin-top: 0.5rem; color: var(--text-secondary); font-size: 0.9rem;">
 				{{ quotation.formatted_date }}
 			</div>
