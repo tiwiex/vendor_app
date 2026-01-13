@@ -1,0 +1,47 @@
+{% extends "templates/pages/base.html" %}
+
+{% block title %}Request for Quotation{% endblock %}
+
+{% block page_header %}
+<h1>Request for Quotation</h1>
+{% endblock %}
+
+{% block content %}
+{% if rfqs %}
+<ul class="web-list">
+	{% for rfq in rfqs %}
+	<li class="web-list-item">
+		<div>
+			<span class="indicator gray">{{ rfq.name }}</span>
+			<div style="margin-top: 0.5rem; color: var(--text-secondary); font-size: 0.9rem;">
+				{{ rfq.formatted_date }}
+			</div>
+		</div>
+		<div style="text-align: right;">
+			{% if rfq.is_expired %}
+			<span class="badge bg-danger">Expired</span>
+			{% elif rfq.quote_status == "Pending" %}
+			<span class="badge bg-warning">Pending</span>
+			{% elif rfq.quote_status == "Received" %}
+			<span class="badge bg-primary">Submitted</span>
+			{% else %}
+			<span class="badge bg-secondary">{{ rfq.status }}</span>
+			{% endif %}
+			<div style="margin-top: 0.5rem;">
+				{% if rfq.first_item_name %}
+				<span style="color: var(--text-secondary); font-size: 0.9rem;">{{ rfq.first_item_name }}</span>
+				{% endif %}
+			</div>
+		</div>
+		<a href="/rfq_detail?name={{ rfq.name }}" style="position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 1;"></a>
+	</li>
+	{% endfor %}
+</ul>
+{% else %}
+<div class="empty-state">
+	<h4>No RFQs Found</h4>
+	<p>You don't have any Request for Quotations assigned to you at the moment.</p>
+</div>
+{% endif %}
+{% endblock %}
+

@@ -1,0 +1,324 @@
+{% extends "templates/pages/base.html" %}
+
+{% block title %}{{ doc.name }} - Vendor Portal{% endblock %}
+
+{% block page_header %}
+<div style="margin-bottom: 1rem;">
+	<a href="/rfqs" style="color: var(--text-secondary); text-decoration: none; font-size: 0.9rem;">Request for Quotation</a>
+	<span style="color: var(--text-secondary); margin: 0 0.5rem;">></span>
+	<span style="color: var(--text-primary); font-size: 0.9rem;">{{ doc.name }}</span>
+</div>
+<h1 style="margin: 0.5rem 0;">{{ doc.name }}</h1>
+<div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0.5rem;">
+	<div style="color: var(--text-secondary); font-size: 0.9rem;">{{ doc.company or "" }}</div>
+	<div style="display: flex; align-items: center; gap: 1rem;">
+		<span style="color: var(--text-secondary); font-size: 0.9rem;">{{ doc.get_formatted("transaction_date") }}</span>
+		<button type="button" class="btn btn-primary" onclick="submitQuotation()" id="make-quotation-btn">Make Quotation</button>
+	</div>
+</div>
+<hr style="margin: 1rem 0; border-color: var(--border-color);">
+{% endblock %}
+
+{% block content %}
+<!-- Items Form -->
+<div style="margin-top: 1rem;">
+	<div style="display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 1rem; padding: 0.75rem; background-color: #fafbfc; border-bottom: 1px solid var(--border-color); font-weight: 600; font-size: 0.9rem;">
+		<div>Items</div>
+		<div style="text-align: right;">Qty</div>
+		<div style="text-align: right;">Rate</div>
+		<div style="text-align: right;">Amount</div>
+	</div>
+	
+	<form id="rfq-form">
+		{% for item in doc.items %}
+		<div class="rfq-item" data-item-idx="{{ item.idx }}" style="background-color: #fafbfc; border: 1px solid var(--border-color); border-radius: 3px; padding: 1rem; margin-bottom: 1rem;">
+			<div style="display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 1rem; align-items: center;">
+				<div>
+					<div style="font-weight: 600; margin-bottom: 0.25rem;">{{ item.item_name }}</div>
+					{% if item.description %}
+					<div style="font-size: 0.85rem; color: var(--text-secondary);">{{ item.description }}</div>
+					{% endif %}
+				</div>
+				<div style="text-align: right;">
+					<input 
+						type="number" 
+						class="form-control rfq-qty" 
+						id="qty-{{ item.idx }}"
+						data-idx="{{ item.idx }}"
+						value="{{ item.qty }}"
+						min="0"
+						step="0.01"
+						readonly
+						style="text-align: right; background-color: #e9ecef; cursor: not-allowed;"
+					>
+					<div style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 0.25rem;">UOM: {{ item.uom or "Unit" }}</div>
+				</div>
+				<div style="text-align: right;">
+					<input 
+						type="number" 
+						class="form-control rfq-rate" 
+						id="rate-{{ item.idx }}"
+						data-idx="{{ item.idx }}"
+						value="0"
+						min="0"
+						step="0.01"
+						required
+						style="text-align: right;"
+					>
+				</div>
+				<div style="text-align: right;">
+					<input 
+						type="text" 
+						class="form-control rfq-amount" 
+						data-idx="{{ item.idx }}"
+						value="0.00"
+						readonly
+						style="text-align: right; background-color: #fff;"
+					>
+				</div>
+			</div>
+			
+			<input type="hidden" class="rfq-item-data" data-idx="{{ item.idx }}" 
+				value='{{ {"name": item.name, "parent": item.parent, "item_code": item.item_code, "item_name": item.item_name, "description": item.description or "", "uom": item.uom or "", "conversion_factor": item.conversion_factor or 1, "warehouse": item.warehouse or "", "material_request": item.material_request or "", "material_request_item": item.material_request_item or ""} | tojson }}'>
+		</div>
+		{% endfor %}
+		
+		<!-- Grand Total -->
+		<div style="text-align: right; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border-color);">
+			<span style="font-weight: 600; margin-right: 1rem;">Grand Total</span>
+			<span id="grand-total" style="font-weight: 600;">{{ currency_symbol }} 0.0</span>
+		</div>
+		
+		<!-- Terms -->
+		<div style="margin-top: 2rem;">
+			<label for="terms" class="form-label">Notes:</label>
+			<textarea 
+				class="form-control" 
+				id="terms" 
+				rows="3" 
+				style="height: 100px;"
+			></textarea>
+		</div>
+	</form>
+</div>
+
+<!-- Loading Overlay -->
+<div id="loading-overlay" class="spinner-overlay" style="display: none;">
+	<div class="text-center text-white">
+		<div class="spinner-border"></div>
+		<p>Submitting quotation...</p>
+	</div>
+</div>
+{% endblock %}
+
+{% block page_script %}
+<script>
+	// RFQ Data
+	const rfqData = {
+		supplier: "{{ supplier }}",
+		company: "{{ doc.company }}",
+		currency: "{{ currency }}",
+		number_format: "{{ number_format }}",
+		buying_price_list: "{{ buying_price_list }}",
+		currency_symbol: "{{ currency_symbol }}",
+		items: {{ doc.items | json }}
+	};
+
+	// Initialize RFQ form
+	document.addEventListener('DOMContentLoaded', function() {
+		initializeRFQForm();
+	});
+
+	function initializeRFQForm() {
+		// Calculate amounts on input change (only rate, quantity is readonly)
+		const rateInputs = document.querySelectorAll('.rfq-rate');
+		
+		rateInputs.forEach(input => {
+			input.addEventListener('input', function() {
+				calculateItemAmount(parseInt(this.dataset.idx));
+				calculateGrandTotal();
+			});
+			input.addEventListener('change', function() {
+				calculateItemAmount(parseInt(this.dataset.idx));
+				calculateGrandTotal();
+			});
+		});
+
+		// Form submission
+		const form = document.getElementById('rfq-form');
+		form.addEventListener('submit', function(e) {
+			e.preventDefault();
+			submitQuotation();
+		});
+		
+		// Make Quotation button
+		const makeQuotationBtn = document.getElementById('make-quotation-btn');
+		if (makeQuotationBtn) {
+			makeQuotationBtn.addEventListener('click', function(e) {
+				e.preventDefault();
+				submitQuotation();
+			});
+		}
+
+		// Initial calculation
+		calculateGrandTotal();
+	}
+
+	function calculateItemAmount(idx) {
+		const qtyInput = document.getElementById(`qty-${idx}`);
+		const rateInput = document.getElementById(`rate-${idx}`);
+		const amountInput = document.querySelector(`.rfq-amount[data-idx="${idx}"]`);
+		
+		const qty = parseFloat(qtyInput.value) || 0;
+		const rate = parseFloat(rateInput.value) || 0;
+		const amount = qty * rate;
+		
+		amountInput.value = formatNumber(amount);
+	}
+
+	function calculateGrandTotal() {
+		let grandTotal = 0;
+		
+		document.querySelectorAll('.rfq-amount').forEach(input => {
+			const amount = parseFloat(input.value.replace(/,/g, '')) || 0;
+			grandTotal += amount;
+		});
+		
+		document.getElementById('grand-total').textContent = rfqData.currency_symbol + ' ' + formatNumber(grandTotal);
+	}
+
+	function formatNumber(num) {
+		return new Intl.NumberFormat('en-US', {
+			minimumFractionDigits: 2,
+			maximumFractionDigits: 2
+		}).format(num);
+	}
+
+	function getCSRFToken() {
+		// Get CSRF token from meta tag or cookie
+		const metaTag = document.querySelector('meta[name="csrf-token"]');
+		if (metaTag) {
+			return metaTag.getAttribute('content');
+		}
+		// Try to get from cookie
+		const cookies = document.cookie.split(';');
+		for (let cookie of cookies) {
+			const [name, value] = cookie.trim().split('=');
+			if (name === 'csrf_token') {
+				return value;
+			}
+		}
+		return '';
+	}
+
+	function showAlert(message, type = 'info') {
+		// Create alert element
+		const alertDiv = document.createElement('div');
+		alertDiv.className = `alert alert-${type} alert-dismissible fade show`;
+		alertDiv.setAttribute('role', 'alert');
+		alertDiv.innerHTML = `
+			${message}
+			<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+		`;
+		
+		// Insert at top of content
+		const contentBody = document.querySelector('.content-body');
+		contentBody.insertBefore(alertDiv, contentBody.firstChild);
+		
+		// Auto remove after 5 seconds
+		setTimeout(() => {
+			alertDiv.remove();
+		}, 5000);
+	}
+
+	function submitQuotation() {
+		// Validate form (only rate, quantity is readonly)
+		let isValid = true;
+		document.querySelectorAll('.rfq-rate').forEach(input => {
+			const val = parseFloat(input.value);
+			if (isNaN(val) || val < 0) {
+				isValid = false;
+				input.classList.add('is-invalid');
+			} else {
+				input.classList.remove('is-invalid');
+			}
+		});
+
+		if (!isValid) {
+			showAlert('Please fill in all rate fields with valid values', 'danger');
+			return;
+		}
+
+		// Prepare quotation data
+		const quotationData = {
+			supplier: rfqData.supplier,
+			company: rfqData.company,
+			currency: rfqData.currency,
+			buying_price_list: rfqData.buying_price_list,
+			terms: document.getElementById('terms').value,
+			items: []
+		};
+
+		// Collect items
+		document.querySelectorAll('.rfq-item').forEach(item => {
+			const idx = parseInt(item.dataset.itemIdx);
+			const qtyInput = document.getElementById(`qty-${idx}`);
+			const rateInput = document.getElementById(`rate-${idx}`);
+			const qty = parseFloat(qtyInput.value) || 0;
+			const rate = parseFloat(rateInput.value) || 0;
+			
+			if (qty > 0 && rate > 0) {
+				const itemData = JSON.parse(document.querySelector(`.rfq-item-data[data-idx="${idx}"]`).value);
+				itemData.qty = qty;
+				itemData.rate = rate;
+				itemData.amount = qty * rate;
+				itemData.stock_qty = qty * (itemData.conversion_factor || 1);
+				quotationData.items.push(itemData);
+			}
+		});
+
+		if (quotationData.items.length === 0) {
+			showAlert('Please enter a rate greater than zero for at least one item', 'danger');
+			return;
+		}
+
+		// Show loading
+		document.getElementById('loading-overlay').style.display = 'flex';
+
+		// Submit quotation using fetch API
+		// Frappe API expects form data or JSON with proper format
+		const formData = new FormData();
+		formData.append('quotation_data', JSON.stringify(quotationData));
+		
+		fetch('/api/method/vendor_app.api.quotation.create_and_submit_quotation', {
+			method: 'POST',
+			headers: {
+				'X-Frappe-CSRF-Token': getCSRFToken() || ''
+			},
+			credentials: 'include',
+			body: formData
+		})
+		.then(response => response.json())
+		.then(data => {
+			document.getElementById('loading-overlay').style.display = 'none';
+			
+			if (data.message && data.message.success) {
+				showAlert('Quotation submitted successfully!', 'success');
+				
+					setTimeout(function() {
+						window.location.href = '/supplier_quotation_detail?name=' + encodeURIComponent(data.message.quotation_name);
+					}, 1500);
+			} else {
+				const errorMsg = data.message && data.message.message ? data.message.message : 'Error submitting quotation. Please try again.';
+				showAlert(errorMsg, 'danger');
+			}
+		})
+		.catch(error => {
+			document.getElementById('loading-overlay').style.display = 'none';
+			console.error('Error:', error);
+			showAlert('Error submitting quotation. Please try again.', 'danger');
+		});
+	}
+</script>
+{% endblock %}
+

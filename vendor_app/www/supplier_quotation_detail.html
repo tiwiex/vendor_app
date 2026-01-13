@@ -1,0 +1,99 @@
+{% extends "templates/pages/base.html" %}
+
+{% block title %}{{ doc.name }} - Supplier Quotation{% endblock %}
+
+{% block page_header %}
+<div style="margin-bottom: 1rem;">
+	<a href="/supplier_quotations" style="color: var(--text-secondary); text-decoration: none; font-size: 0.9rem;">Supplier Quotation</a>
+	<span style="color: var(--text-secondary); margin: 0 0.5rem;">></span>
+	<span style="color: var(--text-primary); font-size: 0.9rem;">{{ doc.name }}</span>
+</div>
+<h1 style="margin: 0.5rem 0;">{{ doc.name }}</h1>
+<div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0.5rem;">
+	<div style="color: var(--text-secondary); font-size: 0.9rem;">{{ doc.company or "" }}</div>
+	<div style="display: flex; align-items: center; gap: 1rem;">
+		<span style="color: var(--text-secondary); font-size: 0.9rem;">{{ doc.get_formatted("transaction_date") }}</span>
+		{% if doc.docstatus == 1 %}
+		<span class="badge bg-primary">Submitted</span>
+		{% elif doc.docstatus == 0 %}
+		<span class="badge bg-secondary">Draft</span>
+		{% else %}
+		<span class="badge bg-danger">Cancelled</span>
+		{% endif %}
+	</div>
+</div>
+<hr style="margin: 1rem 0; border-color: var(--border-color);">
+{% endblock %}
+
+{% block content %}
+<!-- Supplier Quotation Details -->
+<div style="margin-top: 1rem;">
+	<div style="display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 1rem; padding: 0.75rem; background-color: #fafbfc; border-bottom: 1px solid var(--border-color); font-weight: 600; font-size: 0.9rem;">
+		<div>Item Code</div>
+		<div>Item Name</div>
+		<div style="text-align: right;">Quantity</div>
+		<div style="text-align: right;">Rate</div>
+		<div style="text-align: right;">Amount</div>
+	</div>
+	
+	{% for item in doc.items %}
+	<div style="background-color: #fff; border-bottom: 1px solid var(--border-color); padding: 0.75rem; display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr; gap: 1rem; align-items: center;">
+		<div>{{ item.item_code }}</div>
+		<div>{{ item.item_name }}</div>
+		<div style="text-align: right;">{{ item.qty }} {{ item.uom or "" }}</div>
+		<div style="text-align: right;">{{ currency_symbol }} {{ item.get_formatted("rate") }}</div>
+		<div style="text-align: right;">{{ currency_symbol }} {{ item.get_formatted("amount") }}</div>
+	</div>
+	{% endfor %}
+	
+	<!-- Totals -->
+	<div style="background-color: #fafbfc; padding: 0.75rem; border-top: 2px solid var(--border-color);">
+		<div style="display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr; gap: 1rem;">
+			<div></div>
+			<div></div>
+			<div></div>
+			<div style="text-align: right; font-weight: 600;">Net Total:</div>
+			<div style="text-align: right; font-weight: 600;">{{ currency_symbol }} {{ doc.get_formatted("net_total") }}</div>
+		</div>
+		{% if doc.total_taxes_and_charges %}
+		<div style="display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr; gap: 1rem; margin-top: 0.5rem;">
+			<div></div>
+			<div></div>
+			<div></div>
+			<div style="text-align: right; font-weight: 600;">Taxes:</div>
+			<div style="text-align: right; font-weight: 600;">{{ currency_symbol }} {{ doc.get_formatted("total_taxes_and_charges") }}</div>
+		</div>
+		{% endif %}
+		<div style="display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr; gap: 1rem; margin-top: 0.5rem; padding-top: 0.5rem; border-top: 1px solid var(--border-color);">
+			<div></div>
+			<div></div>
+			<div></div>
+			<div style="text-align: right; font-weight: 600;">Grand Total:</div>
+			<div style="text-align: right; font-weight: 600;">{{ currency_symbol }} {{ doc.get_formatted("grand_total") }}</div>
+		</div>
+	</div>
+	
+	<!-- Terms and Conditions -->
+	{% if doc.terms %}
+	<div style="margin-top: 2rem;">
+		<label class="form-label">Terms & Conditions:</label>
+		<div style="border: 1px solid var(--border-color); border-radius: 3px; padding: 1rem; background-color: #fafbfc; margin-top: 0.5rem;">
+			{{ doc.terms }}
+		</div>
+	</div>
+	{% endif %}
+</div>
+
+<!-- Actions -->
+<div style="margin-top: 2rem;">
+	<a href="/supplier_quotations" class="btn btn-secondary">
+		<i class="fas fa-arrow-left me-1"></i>Back to Supplier Quotations
+	</a>
+	{% if doc.docstatus == 1 %}
+	<button onclick="window.print()" class="btn btn-primary">
+		<i class="fas fa-print me-1"></i>Print
+	</button>
+	{% endif %}
+</div>
+{% endblock %}
+

@@ -1,0 +1,131 @@
+# Copyright (c) 2024, Vendor App and Contributors
+# License: MIT
+
+import frappe
+from frappe import _
+from frappe.utils import getdate, nowdate
+from erpnext.accounts.party import get_party_account_currency
+from erpnext.controllers.website_list_for_contact import get_customers_suppliers
+
+
+@frappe.whitelist()
+def create_and_submit_quotation(quotation_data):
+	"""
+	Create and submit a Supplier Quotation from RFQ
+	This fixes the issue where quotations remain as draft
+	"""
+	try:
+		# Handle both dict and JSON string
+		if isinstance(quotation_data, str):
+			import json
+			quotation_data = json.loads(quotation_data)
+		
+		# Validate user has supplier access
+		customers, suppliers = get_customers_suppliers("Request for Quotation Supplier", frappe.session.user)
+		if not suppliers or quotation_data.get("supplier") not in suppliers:
+			frappe.throw(_("You don't have permission to create quotations for this supplier"), frappe.PermissionError)
+		
+		# Get currency if not provided
+		currency = quotation_data.get("currency") or get_party_account_currency(
+			"Supplier", quotation_data.get("supplier"), quotation_data.get("company")
+		)
+		
+		# Get buying price list if not provided
+		buying_price_list = quotation_data.get("buying_price_list") or frappe.db.get_value(
+			"Buying Settings", None, "buying_price_list"
+		)
+		
+		# Create Supplier Quotation document
+		sq_doc = frappe.get_doc({
+			"doctype": "Supplier Quotation",
+			"supplier": quotation_data.get("supplier"),
+			"company": quotation_data.get("company"),
+			"currency": currency,
+			"buying_price_list": buying_price_list,
+			"transaction_date": nowdate(),
+			"terms": quotation_data.get("terms", ""),
+		})
+		
+		# Add items
+		for item_data in quotation_data.get("items", []):
+			if item_data.get("qty", 0) > 0:
+				item_row = sq_doc.append("items", {
+					"item_code": item_data.get("item_code"),
+					"item_name": item_data.get("item_name"),
+					"description": item_data.get("description", ""),
+					"qty": item_data.get("qty"),
+					"rate": item_data.get("rate"),
+					"uom": item_data.get("uom"),
+					"conversion_factor": item_data.get("conversion_factor", 1),
+					"stock_qty": item_data.get("stock_qty", item_data.get("qty") * item_data.get("conversion_factor", 1)),
+					"warehouse": item_data.get("warehouse", ""),
+					"material_request": item_data.get("material_request", ""),
+					"material_request_item": item_data.get("material_request_item", ""),
+					"request_for_quotation_item": item_data.get("name"),
+					"request_for_quotation": item_data.get("parent"),
+					"supplier_part_no": frappe.db.get_value(
+						"Item Supplier",
+						{"parent": item_data.get("item_code"), "supplier": quotation_data.get("supplier")},
+						"supplier_part_no"
+					) or "",
+				})
+		
+		# Set missing values
+		sq_doc.flags.ignore_permissions = True
+		sq_doc.run_method("set_missing_values")
+		sq_doc.save()
+		
+		# Submit the quotation (this is the key fix!)
+		sq_doc.submit()
+		
+		frappe.db.commit()
+		
+		return {
+			"success": True,
+			"quotation_name": sq_doc.name,
+			"message": _("Quotation {0} created and submitted successfully").format(sq_doc.name)
+		}
+		
+	except Exception as e:
+		frappe.log_error(frappe.get_traceback(), "Create Quotation Error")
+		return {
+			"success": False,
+			"message": str(e) or _("Error creating quotation")
+		}
+
+
+@frappe.whitelist()
+def get_quotations_for_supplier():
+	"""Get all quotations for the current supplier"""
+	try:
+		customers, suppliers = get_customers_suppliers("Supplier Quotation", frappe.session.user)
+		if not suppliers:
+			return []
+		
+		supplier = suppliers[0]
+		
+		quotations = frappe.db.sql("""
+			SELECT 
+				name,
+				status,
+				transaction_date,
+				grand_total,
+				currency,
+				company,
+				docstatus
+			FROM 
+				`tabSupplier Quotation`
+			WHERE 
+				supplier = %(supplier)s
+				AND docstatus < 2
+			ORDER BY 
+				transaction_date DESC, creation DESC
+			LIMIT 100
+		""", {"supplier": supplier}, as_dict=1)
+		
+		return quotations
+		
+	except Exception as e:
+		frappe.log_error(frappe.get_traceback(), "Get Quotations Error")
+		return []
+

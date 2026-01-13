@@ -29,7 +29,7 @@ app_license = "mit"
 # app_include_js = "/assets/vendor_app/js/vendor_app.js"
 
 # include js, css files in header of web template
-# web_include_css = "/assets/vendor_app/css/vendor_app.css"
+web_include_css = "/assets/vendor_app/css/vendor_portal.css"
 # web_include_js = "/assets/vendor_app/js/vendor_app.js"
 
 # include custom scss in every website theme (without file extension ".scss")
@@ -63,6 +63,12 @@ app_license = "mit"
 # role_home_page = {
 # 	"Role": "home_page"
 # }
+
+# Website Routes
+# --------------
+# Note: Frappe automatically discovers pages in templates/pages/
+# For custom routes, we need to create Web Page documents or use route handlers
+# The pages will be accessible at /vendor-portal, /rfqs, etc. based on filenames
 
 # Generators
 # ----------
