@@ -128,10 +128,27 @@
 		</div>
 		{% endfor %}
 		
+		<!-- Currency Selection -->
+		<div style="margin-top: 2rem;">
+			<label for="quotation_currency" class="form-label">Currency:</label>
+			<select 
+				class="form-control" 
+				id="quotation_currency" 
+				required
+				style="max-width: 300px;"
+			>
+				{% for curr in currency_options %}
+				<option value="{{ curr.value }}" data-symbol="{{ curr.symbol }}" {% if curr.value == currency %}selected{% endif %}>
+					{{ curr.label }}
+				</option>
+				{% endfor %}
+			</select>
+		</div>
+		
 		<!-- Grand Total -->
 		<div style="text-align: right; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border-color);">
 			<span style="font-weight: 600; margin-right: 1rem;">Grand Total</span>
-			<span id="grand-total" style="font-weight: 600;">{{ currency_symbol }} 0.0</span>
+			<span id="grand-total" style="font-weight: 600;"><span id="currency-symbol">{{ currency_symbol }}</span> <span id="grand-total-amount">0.0</span></span>
 		</div>
 		
 		<!-- Terms -->
@@ -180,6 +197,17 @@
 	});
 
 	function initializeRFQForm() {
+		// Currency dropdown change handler
+		const currencySelect = document.getElementById('quotation_currency');
+		if (currencySelect) {
+			currencySelect.addEventListener('change', function() {
+				const selectedOption = this.options[this.selectedIndex];
+				const symbol = selectedOption.getAttribute('data-symbol');
+				document.getElementById('currency-symbol').textContent = symbol;
+				calculateGrandTotal();
+			});
+		}
+		
 		// Calculate amounts on input change (only rate, quantity is readonly)
 		const rateInputs = document.querySelectorAll('.rfq-rate');
 		
@@ -225,6 +253,19 @@
 			document.getElementById('terms').value = draftData.terms;
 		}
 		
+		// Load currency if available in draft
+		if (draftData.currency) {
+			const currencySelect = document.getElementById('quotation_currency');
+			if (currencySelect) {
+				currencySelect.value = draftData.currency;
+				const selectedOption = currencySelect.options[currencySelect.selectedIndex];
+				if (selectedOption) {
+					const symbol = selectedOption.getAttribute('data-symbol');
+					document.getElementById('currency-symbol').textContent = symbol;
+				}
+			}
+		}
+		
 		// Load item rates
 		draftData.items.forEach(draftItem => {
 			const rateInput = document.getElementById(`rate-${draftItem.idx}`);
@@ -262,7 +303,12 @@
 			grandTotal += amount;
 		});
 		
-		document.getElementById('grand-total').textContent = rfqData.currency_symbol + ' ' + formatNumber(grandTotal);
+		// Get current currency symbol from dropdown
+		const currencySelect = document.getElementById('quotation_currency');
+		const currencySymbol = currencySelect ? currencySelect.options[currencySelect.selectedIndex].getAttribute('data-symbol') : rfqData.currency_symbol;
+		
+		document.getElementById('currency-symbol').textContent = currencySymbol;
+		document.getElementById('grand-total-amount').textContent = formatNumber(grandTotal);
 	}
 
 	function formatNumber(num) {
@@ -327,11 +373,15 @@
 			return;
 		}
 
+		// Get selected currency
+		const currencySelect = document.getElementById('quotation_currency');
+		const selectedCurrency = currencySelect ? currencySelect.value : rfqData.currency;
+
 		// Prepare quotation data
 		const quotationData = {
 			supplier: rfqData.supplier,
 			company: rfqData.company,
-			currency: rfqData.currency,
+			currency: selectedCurrency,
 			buying_price_list: rfqData.buying_price_list,
 			terms: document.getElementById('terms').value,
 			items: []
@@ -402,11 +452,15 @@
 	}
 	
 	function saveDraftQuotation() {
+		// Get selected currency
+		const currencySelect = document.getElementById('quotation_currency');
+		const selectedCurrency = currencySelect ? currencySelect.value : rfqData.currency;
+		
 		// Prepare quotation data
 		const quotationData = {
 			supplier: rfqData.supplier,
 			company: rfqData.company,
-			currency: rfqData.currency,
+			currency: selectedCurrency,
 			buying_price_list: rfqData.buying_price_list,
 			terms: document.getElementById('terms').value,
 			items: []

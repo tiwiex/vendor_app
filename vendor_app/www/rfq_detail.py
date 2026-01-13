@@ -36,11 +36,30 @@ def get_context(context):
 	supplier_doc = frappe.get_doc("Supplier", supplier)
 	
 	# Get currency information
-	currency = supplier_doc.default_currency or frappe.get_cached_value(
+	# Check if RFQ has a currency specified, otherwise use supplier or company default
+	rfq_currency = rfq_doc.get("currency") or None
+	currency = rfq_currency or supplier_doc.default_currency or frappe.get_cached_value(
 		"Company", rfq_doc.company, "default_currency"
 	)
 	currency_symbol = frappe.db.get_value("Currency", currency, "symbol", cache=True) or currency
 	number_format = frappe.db.get_value("Currency", currency, "number_format", cache=True) or "#,###.##"
+	
+	# Get list of enabled currencies for dropdown
+	enabled_currencies = frappe.get_all("Currency",
+		filters={"enabled": 1},
+		fields=["name", "currency_name", "symbol"],
+		order_by="name"
+	)
+	
+	# Format currencies for dropdown (name: symbol format)
+	currency_options = []
+	for curr in enabled_currencies:
+		display_name = f"{curr.name} ({curr.symbol or curr.name})"
+		currency_options.append({
+			"value": curr.name,
+			"label": display_name,
+			"symbol": curr.symbol or curr.name
+		})
 	
 	# Get existing quotations for this RFQ
 	existing_quotations = get_existing_quotations(supplier, rfq_name)
@@ -60,18 +79,19 @@ def get_context(context):
 			draft_doc = frappe.get_doc("Supplier Quotation", draft_name)
 			if draft_doc.supplier == supplier and draft_doc.docstatus == 0:
 				draft_quotation = {"name": draft_doc.name}
-				draft_quotation_data = {
-					"name": draft_doc.name,
-					"terms": draft_doc.terms or "",
-					"items": []
-				}
-				for item in draft_doc.items:
-					draft_quotation_data["items"].append({
-						"idx": item.idx,
-						"item_code": item.item_code,
-						"rate": item.rate,
-						"qty": item.qty
-					})
+			draft_quotation_data = {
+				"name": draft_doc.name,
+				"terms": draft_doc.terms or "",
+				"currency": draft_doc.currency,
+				"items": []
+			}
+			for item in draft_doc.items:
+				draft_quotation_data["items"].append({
+					"idx": item.idx,
+					"item_code": item.item_code,
+					"rate": item.rate,
+					"qty": item.qty
+				})
 		except:
 			pass
 	
@@ -84,6 +104,7 @@ def get_context(context):
 			draft_quotation_data = {
 				"name": draft_doc.name,
 				"terms": draft_doc.terms or "",
+				"currency": draft_doc.currency,
 				"items": []
 			}
 			for item in draft_doc.items:
@@ -107,6 +128,7 @@ def get_context(context):
 	context.currency_symbol = currency_symbol
 	context.number_format = number_format
 	context.buying_price_list = supplier_doc.default_price_list or ""
+	context.currency_options = currency_options
 	context.existing_quotations = existing_quotations
 	context.has_submitted_quotation = has_submitted_quotation
 	context.draft_quotation = draft_quotation
