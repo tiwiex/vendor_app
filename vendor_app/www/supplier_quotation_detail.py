@@ -40,3 +40,4 @@ def get_supplier():
 	customers, suppliers = get_customers_suppliers("Supplier Quotation", frappe.session.user)
 	return suppliers[0] if suppliers else None
 
+
