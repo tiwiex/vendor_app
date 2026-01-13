@@ -41,8 +41,8 @@
 		<div>{{ item.item_code }}</div>
 		<div>{{ item.item_name }}</div>
 		<div style="text-align: right;">{{ item.qty }} {{ item.uom or "" }}</div>
-		<div style="text-align: right;">{{ currency_symbol }} {{ item.get_formatted("rate") }}</div>
-		<div style="text-align: right;">{{ currency_symbol }} {{ item.get_formatted("amount") }}</div>
+		<div style="text-align: right;">{{ item.get_formatted("rate") }}</div>
+		<div style="text-align: right;">{{ item.get_formatted("amount") }}</div>
 	</div>
 	{% endfor %}
 	
@@ -53,7 +53,7 @@
 			<div></div>
 			<div></div>
 			<div style="text-align: right; font-weight: 600;">Net Total:</div>
-			<div style="text-align: right; font-weight: 600;">{{ currency_symbol }} {{ doc.get_formatted("net_total") }}</div>
+			<div style="text-align: right; font-weight: 600;">{{ doc.get_formatted("net_total") }}</div>
 		</div>
 		{% if doc.total_taxes_and_charges %}
 		<div style="display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr; gap: 1rem; margin-top: 0.5rem;">
@@ -61,7 +61,7 @@
 			<div></div>
 			<div></div>
 			<div style="text-align: right; font-weight: 600;">Taxes:</div>
-			<div style="text-align: right; font-weight: 600;">{{ currency_symbol }} {{ doc.get_formatted("total_taxes_and_charges") }}</div>
+			<div style="text-align: right; font-weight: 600;">{{ doc.get_formatted("total_taxes_and_charges") }}</div>
 		</div>
 		{% endif %}
 		<div style="display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr; gap: 1rem; margin-top: 0.5rem; padding-top: 0.5rem; border-top: 1px solid var(--border-color);">
@@ -69,7 +69,7 @@
 			<div></div>
 			<div></div>
 			<div style="text-align: right; font-weight: 600;">Grand Total:</div>
-			<div style="text-align: right; font-weight: 600;">{{ currency_symbol }} {{ doc.get_formatted("grand_total") }}</div>
+			<div style="text-align: right; font-weight: 600;">{{ doc.get_formatted("grand_total") }}</div>
 		</div>
 	</div>
 	

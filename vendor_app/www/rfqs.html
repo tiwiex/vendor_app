@@ -12,7 +12,9 @@
 	{% for rfq in rfqs %}
 	<li class="web-list-item">
 		<div>
-			<span class="indicator gray">{{ rfq.name }}</span>
+			<a href="{{ rfq.detail_url }}" style="text-decoration: none; color: inherit;">
+				<span class="indicator gray">{{ rfq.name }}</span>
+			</a>
 			<div style="margin-top: 0.5rem; color: var(--text-secondary); font-size: 0.9rem;">
 				{{ rfq.formatted_date }}
 			</div>
@@ -33,7 +35,6 @@
 				{% endif %}
 			</div>
 		</div>
-		<a href="/rfq_detail?name={{ rfq.name }}" style="position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 1;"></a>
 	</li>
 	{% endfor %}
 </ul>

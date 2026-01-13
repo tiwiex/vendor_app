@@ -10,9 +10,15 @@ from erpnext.controllers.website_list_for_contact import get_customers_suppliers
 def get_context(context):
 	context.no_cache = 1
 	
-	rfq_name = frappe.form_dict.name
+	# Get RFQ name from URL parameter
+	rfq_name = frappe.form_dict.get("name")
 	if not rfq_name:
 		frappe.throw(_("RFQ name is required"), frappe.PermissionError)
+	
+	# Ensure we have a string (in case it comes as a list)
+	if isinstance(rfq_name, list):
+		rfq_name = rfq_name[0]
+	rfq_name = str(rfq_name).strip()
 	
 	# Get supplier for current user
 	supplier = get_supplier()
@@ -39,6 +45,62 @@ def get_context(context):
 	# Get existing quotations for this RFQ
 	existing_quotations = get_existing_quotations(supplier, rfq_name)
 	
+	# Check if there's a submitted quotation
+	has_submitted_quotation = any(q.get("is_submitted") for q in existing_quotations)
+	
+	# Get draft quotation if exists (for editing)
+	# Check if draft name is provided in URL
+	draft_name = frappe.form_dict.get("draft")
+	draft_quotation = None
+	draft_quotation_data = None
+	
+	if draft_name:
+		# Load specific draft quotation
+		try:
+			draft_doc = frappe.get_doc("Supplier Quotation", draft_name)
+			if draft_doc.supplier == supplier and draft_doc.docstatus == 0:
+				draft_quotation = {"name": draft_doc.name}
+				draft_quotation_data = {
+					"name": draft_doc.name,
+					"terms": draft_doc.terms or "",
+					"items": []
+				}
+				for item in draft_doc.items:
+					draft_quotation_data["items"].append({
+						"idx": item.idx,
+						"item_code": item.item_code,
+						"rate": item.rate,
+						"qty": item.qty
+					})
+		except:
+			pass
+	
+	if not draft_quotation:
+		# Get first draft quotation if no specific one requested
+		draft_quotation = next((q for q in existing_quotations if q.get("is_draft")), None)
+		if draft_quotation:
+			# Load draft quotation items for editing
+			draft_doc = frappe.get_doc("Supplier Quotation", draft_quotation["name"])
+			draft_quotation_data = {
+				"name": draft_doc.name,
+				"terms": draft_doc.terms or "",
+				"items": []
+			}
+			for item in draft_doc.items:
+				# Match items by RFQ item name
+				rfq_item_idx = None
+				for rfq_item in rfq_doc.items:
+					if rfq_item.name == item.request_for_quotation_item:
+						rfq_item_idx = rfq_item.idx
+						break
+				if rfq_item_idx:
+					draft_quotation_data["items"].append({
+						"idx": rfq_item_idx,
+						"item_code": item.item_code,
+						"rate": item.rate,
+						"qty": item.qty
+					})
+	
 	context.doc = rfq_doc
 	context.supplier = supplier
 	context.currency = currency
@@ -46,6 +108,9 @@ def get_context(context):
 	context.number_format = number_format
 	context.buying_price_list = supplier_doc.default_price_list or ""
 	context.existing_quotations = existing_quotations
+	context.has_submitted_quotation = has_submitted_quotation
+	context.draft_quotation = draft_quotation
+	context.draft_quotation_data = draft_quotation_data
 	context.pathname = "rfqs"
 	context.title = rfq_name
 
@@ -73,7 +138,8 @@ def get_existing_quotations(supplier, rfq_name):
 			sq.status,
 			sq.transaction_date,
 			sq.grand_total,
-			sq.currency
+			sq.currency,
+			sq.docstatus
 		FROM
 			`tabSupplier Quotation Item` sqi,
 			`tabSupplier Quotation` sq
@@ -93,6 +159,8 @@ def get_existing_quotations(supplier, rfq_name):
 			{"fieldtype": "Currency", "options": q.currency},
 			currency=q.currency
 		)
+		q.is_submitted = q.docstatus == 1
+		q.is_draft = q.docstatus == 0
 	
 	return quotations
 

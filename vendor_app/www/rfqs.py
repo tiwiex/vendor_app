@@ -60,15 +60,19 @@ def get_rfqs_for_supplier(supplier):
 	""", {"supplier": supplier}, as_dict=1)
 	
 	# Format dates and get items
+	from urllib.parse import quote
 	for rfq in rfqs:
+		rfq_name = str(rfq.name)  # Ensure it's a string
 		rfq.formatted_date = formatdate(rfq.transaction_date)
 		rfq.is_expired = getdate(rfq.transaction_date) < getdate(nowdate()) - frappe.utils.relativedelta(days=30)
 		# Get first item name for display
 		first_item = frappe.get_all("Request for Quotation Item", 
-			filters={"parent": rfq.name}, 
+			filters={"parent": rfq_name}, 
 			fields=["item_name"], 
 			limit=1)
 		rfq.first_item_name = first_item[0].item_name if first_item else ""
+		# Create URL-encoded link for this RFQ - ensure each RFQ gets its own URL
+		rfq.detail_url = "/rfq_detail?name=" + quote(rfq_name, safe='')
 	
 	return rfqs
 

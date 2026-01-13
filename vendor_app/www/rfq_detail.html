@@ -13,13 +13,58 @@
 	<div style="color: var(--text-secondary); font-size: 0.9rem;">{{ doc.company or "" }}</div>
 	<div style="display: flex; align-items: center; gap: 1rem;">
 		<span style="color: var(--text-secondary); font-size: 0.9rem;">{{ doc.get_formatted("transaction_date") }}</span>
+		{% if not has_submitted_quotation %}
+		<button type="button" class="btn btn-secondary" onclick="saveDraftQuotation()" id="save-draft-btn">Save as Draft</button>
 		<button type="button" class="btn btn-primary" onclick="submitQuotation()" id="make-quotation-btn">Make Quotation</button>
+		{% endif %}
 	</div>
 </div>
 <hr style="margin: 1rem 0; border-color: var(--border-color);">
 {% endblock %}
 
 {% block content %}
+<!-- Existing Quotations -->
+{% if existing_quotations %}
+<div style="margin-bottom: 1.5rem;">
+	<div style="background-color: #fafbfc; border: 1px solid var(--border-color); border-radius: 3px; padding: 1rem;">
+		<div style="font-weight: 600; margin-bottom: 0.75rem;">Existing Quotations:</div>
+		{% for quotation in existing_quotations %}
+		<div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; background-color: #fff; border: 1px solid var(--border-color); border-radius: 3px; margin-bottom: 0.5rem;">
+			<div>
+				<span style="font-weight: 600;">{{ quotation.name }}</span>
+				<div style="font-size: 0.85rem; color: var(--text-secondary); margin-top: 0.25rem;">
+					{{ quotation.formatted_date }} - {{ quotation.formatted_amount }}
+				</div>
+			</div>
+			<div style="display: flex; align-items: center; gap: 0.5rem;">
+				{% if quotation.is_submitted %}
+				<span class="badge bg-primary">Submitted</span>
+				{% elif quotation.is_draft %}
+				<span class="badge bg-secondary">Draft</span>
+				{% else %}
+				<span class="badge bg-secondary">{{ quotation.status }}</span>
+				{% endif %}
+				<a href="/supplier_quotation_detail?name={{ quotation.name }}" class="btn btn-sm btn-outline-primary">
+					View
+				</a>
+				{% if quotation.is_draft and not has_submitted_quotation %}
+				<button type="button" class="btn btn-sm btn-primary" onclick="loadDraftQuotation('{{ quotation.name }}')">
+					Edit
+				</button>
+				{% endif %}
+			</div>
+		</div>
+		{% endfor %}
+	</div>
+</div>
+{% endif %}
+
+{% if has_submitted_quotation %}
+<div style="background-color: #fff4cd; border: 1px solid #ffeaa7; border-radius: 3px; padding: 1rem; margin-bottom: 1.5rem;">
+	<i class="fas fa-info-circle" style="margin-right: 0.5rem;"></i>
+	<strong>Note:</strong> A quotation has already been submitted for this RFQ. You cannot create a new quotation.
+</div>
+{% else %}
 <!-- Items Form -->
 <div style="margin-top: 1rem;">
 	<div style="display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 1rem; padding: 0.75rem; background-color: #fafbfc; border-bottom: 1px solid var(--border-color); font-weight: 600; font-size: 0.9rem;">
@@ -101,6 +146,7 @@
 		</div>
 	</form>
 </div>
+{% endif %}
 
 <!-- Loading Overlay -->
 <div id="loading-overlay" class="spinner-overlay" style="display: none;">
@@ -123,6 +169,10 @@
 		currency_symbol: "{{ currency_symbol }}",
 		items: {{ doc.items | json }}
 	};
+	
+	// Draft quotation data if exists
+	const draftQuotation = {{ draft_quotation_data | tojson if draft_quotation_data else "null" }};
+	const hasSubmittedQuotation = {{ "true" if has_submitted_quotation else "false" }};
 
 	// Initialize RFQ form
 	document.addEventListener('DOMContentLoaded', function() {
@@ -162,6 +212,34 @@
 
 		// Initial calculation
 		calculateGrandTotal();
+		
+		// Load draft quotation if exists
+		if (draftQuotation) {
+			loadDraftQuotationData(draftQuotation);
+		}
+	}
+	
+	function loadDraftQuotationData(draftData) {
+		// Load terms
+		if (draftData.terms) {
+			document.getElementById('terms').value = draftData.terms;
+		}
+		
+		// Load item rates
+		draftData.items.forEach(draftItem => {
+			const rateInput = document.getElementById(`rate-${draftItem.idx}`);
+			if (rateInput) {
+				rateInput.value = draftItem.rate || 0;
+				calculateItemAmount(draftItem.idx);
+			}
+		});
+		
+		calculateGrandTotal();
+	}
+	
+	function loadDraftQuotation(quotationName) {
+		// Reload page with draft quotation loaded
+		window.location.href = `/rfq_detail?name={{ doc.name }}&draft=${quotationName}`;
 	}
 
 	function calculateItemAmount(idx) {
@@ -282,11 +360,14 @@
 			return;
 		}
 
+		// Check if updating existing draft
+		const draftName = draftQuotation ? draftQuotation.name : null;
+		
 		// Show loading
 		document.getElementById('loading-overlay').style.display = 'flex';
+		document.querySelector('#loading-overlay p').textContent = 'Submitting quotation...';
 
 		// Submit quotation using fetch API
-		// Frappe API expects form data or JSON with proper format
 		const formData = new FormData();
 		formData.append('quotation_data', JSON.stringify(quotationData));
 		
@@ -305,9 +386,9 @@
 			if (data.message && data.message.success) {
 				showAlert('Quotation submitted successfully!', 'success');
 				
-					setTimeout(function() {
-						window.location.href = '/supplier_quotation_detail?name=' + encodeURIComponent(data.message.quotation_name);
-					}, 1500);
+				setTimeout(function() {
+					window.location.href = '/supplier_quotation_detail?name=' + encodeURIComponent(data.message.quotation_name);
+				}, 1500);
 			} else {
 				const errorMsg = data.message && data.message.message ? data.message.message : 'Error submitting quotation. Please try again.';
 				showAlert(errorMsg, 'danger');
@@ -318,6 +399,110 @@
 			console.error('Error:', error);
 			showAlert('Error submitting quotation. Please try again.', 'danger');
 		});
+	}
+	
+	function saveDraftQuotation() {
+		// Prepare quotation data
+		const quotationData = {
+			supplier: rfqData.supplier,
+			company: rfqData.company,
+			currency: rfqData.currency,
+			buying_price_list: rfqData.buying_price_list,
+			terms: document.getElementById('terms').value,
+			items: []
+		};
+
+		// Collect items
+		document.querySelectorAll('.rfq-item').forEach(item => {
+			const idx = parseInt(item.dataset.itemIdx);
+			const qtyInput = document.getElementById(`qty-${idx}`);
+			const rateInput = document.getElementById(`rate-${idx}`);
+			const qty = parseFloat(qtyInput.value) || 0;
+			const rate = parseFloat(rateInput.value) || 0;
+			
+			if (qty > 0 && rate >= 0) {  // Allow rate = 0 for draft
+				const itemData = JSON.parse(document.querySelector(`.rfq-item-data[data-idx="${idx}"]`).value);
+				itemData.qty = qty;
+				itemData.rate = rate;
+				itemData.amount = qty * rate;
+				itemData.stock_qty = qty * (itemData.conversion_factor || 1);
+				quotationData.items.push(itemData);
+			}
+		});
+
+		// Check if updating existing draft
+		const draftName = draftQuotation ? draftQuotation.name : null;
+		
+		// Show loading
+		document.getElementById('loading-overlay').style.display = 'flex';
+		document.querySelector('#loading-overlay p').textContent = 'Saving draft...';
+
+		// Save draft quotation
+		const formData = new FormData();
+		if (draftName) {
+			// Update existing draft
+			formData.append('quotation_name', draftName);
+			formData.append('quotation_data', JSON.stringify(quotationData));
+			
+			fetch('/api/method/vendor_app.api.quotation.update_draft_quotation', {
+				method: 'POST',
+				headers: {
+					'X-Frappe-CSRF-Token': getCSRFToken() || ''
+				},
+				credentials: 'include',
+				body: formData
+			})
+			.then(response => response.json())
+			.then(data => {
+				document.getElementById('loading-overlay').style.display = 'none';
+				
+				if (data.message && data.message.success) {
+					showAlert('Draft quotation updated successfully!', 'success');
+					setTimeout(function() {
+						window.location.reload();
+					}, 1500);
+				} else {
+					const errorMsg = data.message && data.message.message ? data.message.message : 'Error saving draft. Please try again.';
+					showAlert(errorMsg, 'danger');
+				}
+			})
+			.catch(error => {
+				document.getElementById('loading-overlay').style.display = 'none';
+				console.error('Error:', error);
+				showAlert('Error saving draft. Please try again.', 'danger');
+			});
+		} else {
+			// Create new draft
+			formData.append('quotation_data', JSON.stringify(quotationData));
+			
+			fetch('/api/method/vendor_app.api.quotation.create_draft_quotation', {
+				method: 'POST',
+				headers: {
+					'X-Frappe-CSRF-Token': getCSRFToken() || ''
+				},
+				credentials: 'include',
+				body: formData
+			})
+			.then(response => response.json())
+			.then(data => {
+				document.getElementById('loading-overlay').style.display = 'none';
+				
+				if (data.message && data.message.success) {
+					showAlert('Draft quotation saved successfully!', 'success');
+					setTimeout(function() {
+						window.location.reload();
+					}, 1500);
+				} else {
+					const errorMsg = data.message && data.message.message ? data.message.message : 'Error saving draft. Please try again.';
+					showAlert(errorMsg, 'danger');
+				}
+			})
+			.catch(error => {
+				document.getElementById('loading-overlay').style.display = 'none';
+				console.error('Error:', error);
+				showAlert('Error saving draft. Please try again.', 'danger');
+			});
+		}
 	}
 </script>
 {% endblock %}
