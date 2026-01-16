@@ -89,6 +89,12 @@ def execute():
 	custom_fields = {
 		"Supplier Quotation": [
 			{
+				"fieldname": "vendor_portal_docs_section",
+				"label": "Bid Documents",
+				"fieldtype": "Tab Break",
+				"insert_after": "pricing_rules"
+			},
+			{
 				"fieldname": "technical_bid_docs",
 				"label": "Technical Bid Documents",
 				"fieldtype": "Table",
