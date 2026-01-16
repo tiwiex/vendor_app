@@ -41,3 +41,5 @@ def get_supplier():
 	return suppliers[0] if suppliers else None
 
 
+
+
