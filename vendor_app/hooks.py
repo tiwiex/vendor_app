@@ -32,6 +32,19 @@ app_license = "mit"
 web_include_css = "/assets/vendor_app/css/vendor_portal.css"
 # web_include_js = "/assets/vendor_app/js/vendor_app.js"
 
+# Fixtures
+fixtures = [
+	"fixtures/supplier_quotation_technical_bid.json",
+	"fixtures/supplier_quotation_commercial_bid.json",
+	{
+		"dt": "Custom Field",
+		"filters": [
+			["dt", "=", "Supplier Quotation"],
+			["fieldname", "in", ["vendor_portal_docs_section", "technical_bid_docs", "commercial_bid_docs"]],
+		],
+	}
+]
+
 # include custom scss in every website theme (without file extension ".scss")
 # website_theme_scss = "vendor_app/public/scss/website"
 

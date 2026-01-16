@@ -1,6 +1,7 @@
 # Copyright (c) 2024, Vendor App and Contributors
 # License: MIT
 
+import json
 import frappe
 from frappe import _
 from frappe.utils import formatdate
@@ -29,8 +30,14 @@ def get_context(context):
 	# Get currency symbol
 	currency_symbol = frappe.db.get_value("Currency", supplier_quotation_doc.currency, "symbol", cache=True) or supplier_quotation_doc.currency
 	
+	# Get child table documents
+	technical_bid_docs = supplier_quotation_doc.get("technical_bid_docs") or []
+	commercial_bid_docs = supplier_quotation_doc.get("commercial_bid_docs") or []
+	
 	context.doc = supplier_quotation_doc
 	context.currency_symbol = currency_symbol
+	context.technical_bid_docs = technical_bid_docs
+	context.commercial_bid_docs = commercial_bid_docs
 	context.pathname = "supplier_quotations"
 	context.title = supplier_quotation_name
 
@@ -39,6 +46,8 @@ def get_supplier():
 	"""Get supplier linked to current user"""
 	customers, suppliers = get_customers_suppliers("Supplier Quotation", frappe.session.user)
 	return suppliers[0] if suppliers else None
+
+
 
 
 

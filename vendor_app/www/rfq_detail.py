@@ -1,6 +1,7 @@
 # Copyright (c) 2024, Vendor App and Contributors
 # License: MIT
 
+import json
 import frappe
 from frappe import _
 from frappe.utils import formatdate, getdate
@@ -80,6 +81,8 @@ def get_context(context):
 					"name": sq_doc.name,
 					"terms": sq_doc.terms or "",
 					"currency": sq_doc.currency,
+					"technical_bid_docs": parse_attach_multiple(sq_doc.technical_bid_docs),
+					"commercial_bid_docs": parse_attach_multiple(sq_doc.commercial_bid_docs),
 					"items": []
 				}
 				# Map quotation items to RFQ items by idx
@@ -118,6 +121,8 @@ def get_context(context):
 				"name": draft_doc.name,
 				"terms": draft_doc.terms or "",
 				"currency": draft_doc.currency,
+				"technical_bid_docs": [{"name": d.document_name, "url": d.file_url, "size": d.file_size or ""} for d in (draft_doc.get("technical_bid_docs") or [])],
+				"commercial_bid_docs": [{"name": d.document_name, "url": d.file_url, "size": d.file_size or ""} for d in (draft_doc.get("commercial_bid_docs") or [])],
 				"items": []
 			}
 			for item in draft_doc.items:
@@ -140,6 +145,8 @@ def get_context(context):
 				"name": draft_doc.name,
 				"terms": draft_doc.terms or "",
 				"currency": draft_doc.currency,
+				"technical_bid_docs": [{"name": d.document_name, "url": d.file_url, "size": d.file_size or ""} for d in (draft_doc.get("technical_bid_docs") or [])],
+				"commercial_bid_docs": [{"name": d.document_name, "url": d.file_url, "size": d.file_size or ""} for d in (draft_doc.get("commercial_bid_docs") or [])],
 				"items": []
 			}
 			for item in draft_doc.items:
@@ -222,4 +229,6 @@ def get_existing_quotations(supplier, rfq_name):
 		q.is_draft = q.docstatus == 0
 	
 	return quotations
+
+
 

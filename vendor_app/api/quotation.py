@@ -1,9 +1,10 @@
 # Copyright (c) 2024, Vendor App and Contributors
 # License: MIT
 
+import json
 import frappe
 from frappe import _
-from frappe.utils import getdate, nowdate
+from frappe.utils import getdate, nowdate, get_datetime
 from erpnext.accounts.party import get_party_account_currency
 from erpnext.controllers.website_list_for_contact import get_customers_suppliers
 
@@ -17,7 +18,6 @@ def create_and_submit_quotation(quotation_data):
 	try:
 		# Handle both dict and JSON string
 		if isinstance(quotation_data, str):
-			import json
 			quotation_data = json.loads(quotation_data)
 		
 		# Validate user has supplier access
@@ -49,7 +49,7 @@ def create_and_submit_quotation(quotation_data):
 		# Add items
 		for item_data in quotation_data.get("items", []):
 			if item_data.get("qty", 0) > 0:
-				item_row = sq_doc.append("items", {
+				sq_doc.append("items", {
 					"item_code": item_data.get("item_code"),
 					"item_name": item_data.get("item_name"),
 					"description": item_data.get("description", ""),
@@ -68,6 +68,26 @@ def create_and_submit_quotation(quotation_data):
 						{"parent": item_data.get("item_code"), "supplier": quotation_data.get("supplier")},
 						"supplier_part_no"
 					) or "",
+				})
+		
+		# Add technical bid documents to child table
+		for doc in quotation_data.get("technical_bid_docs", []):
+			if doc and isinstance(doc, dict):
+				sq_doc.append("technical_bid_docs", {
+					"document_name": doc.get("name"),
+					"file_url": doc.get("url"),
+					"file_size": doc.get("size"),
+					"uploaded_on": get_datetime()
+				})
+		
+		# Add commercial bid documents to child table
+		for doc in quotation_data.get("commercial_bid_docs", []):
+			if doc and isinstance(doc, dict):
+				sq_doc.append("commercial_bid_docs", {
+					"document_name": doc.get("name"),
+					"file_url": doc.get("url"),
+					"file_size": doc.get("size"),
+					"uploaded_on": get_datetime()
 				})
 		
 		# Set missing values
@@ -103,7 +123,6 @@ def create_draft_quotation(quotation_data):
 	try:
 		# Handle both dict and JSON string
 		if isinstance(quotation_data, str):
-			import json
 			quotation_data = json.loads(quotation_data)
 		
 		# Validate user has supplier access
@@ -145,6 +164,8 @@ def create_draft_quotation(quotation_data):
 			sq_doc.terms = quotation_data.get("terms", "")
 			sq_doc.currency = quotation_data.get("currency") or sq_doc.currency
 			sq_doc.items = []  # Clear existing items to re-add
+			sq_doc.technical_bid_docs = []  # Clear existing docs
+			sq_doc.commercial_bid_docs = []  # Clear existing docs
 			
 			# Add/update items
 			for item_data in quotation_data.get("items", []):
@@ -169,6 +190,26 @@ def create_draft_quotation(quotation_data):
 						"supplier_part_no"
 					) or "",
 				})
+			
+			# Add technical bid documents to child table
+			for doc in quotation_data.get("technical_bid_docs", []):
+				if doc and isinstance(doc, dict):
+					sq_doc.append("technical_bid_docs", {
+						"document_name": doc.get("name"),
+						"file_url": doc.get("url"),
+						"file_size": doc.get("size"),
+						"uploaded_on": get_datetime()
+					})
+			
+			# Add commercial bid documents to child table
+			for doc in quotation_data.get("commercial_bid_docs", []):
+				if doc and isinstance(doc, dict):
+					sq_doc.append("commercial_bid_docs", {
+						"document_name": doc.get("name"),
+						"file_url": doc.get("url"),
+						"file_size": doc.get("size"),
+						"uploaded_on": get_datetime()
+					})
 			
 			sq_doc.flags.ignore_permissions = True
 			sq_doc.run_method("set_missing_values")
@@ -227,6 +268,26 @@ def create_draft_quotation(quotation_data):
 				) or "",
 			})
 		
+		# Add technical bid documents to child table
+		for doc in quotation_data.get("technical_bid_docs", []):
+			if doc and isinstance(doc, dict):
+				sq_doc.append("technical_bid_docs", {
+					"document_name": doc.get("name"),
+					"file_url": doc.get("url"),
+					"file_size": doc.get("size"),
+					"uploaded_on": get_datetime()
+				})
+		
+		# Add commercial bid documents to child table
+		for doc in quotation_data.get("commercial_bid_docs", []):
+			if doc and isinstance(doc, dict):
+				sq_doc.append("commercial_bid_docs", {
+					"document_name": doc.get("name"),
+					"file_url": doc.get("url"),
+					"file_size": doc.get("size"),
+					"uploaded_on": get_datetime()
+				})
+		
 		# Set missing values
 		sq_doc.flags.ignore_permissions = True
 		sq_doc.run_method("set_missing_values")
@@ -256,7 +317,6 @@ def update_draft_quotation(quotation_name, quotation_data):
 	try:
 		# Handle both dict and JSON string
 		if isinstance(quotation_data, str):
-			import json
 			quotation_data = json.loads(quotation_data)
 		
 		# Get the quotation document
@@ -279,8 +339,11 @@ def update_draft_quotation(quotation_name, quotation_data):
 		if "currency" in quotation_data:
 			sq_doc.currency = quotation_data.get("currency")
 		
-		# Clear existing items and add new ones
+		# Clear existing items and docs and add new ones
 		sq_doc.items = []
+		sq_doc.technical_bid_docs = []
+		sq_doc.commercial_bid_docs = []
+		
 		for item_data in quotation_data.get("items", []):
 			# For drafts, include all items even if rate is 0
 			sq_doc.append("items", {
@@ -297,11 +360,31 @@ def update_draft_quotation(quotation_name, quotation_data):
 				"material_request_item": item_data.get("material_request_item", ""),
 				"request_for_quotation_item": item_data.get("name"),
 				"request_for_quotation": quotation_data.get("rfq_name") or item_data.get("parent"),
-					"supplier_part_no": frappe.db.get_value(
-						"Item Supplier",
-						{"parent": item_data.get("item_code"), "supplier": sq_doc.supplier},
-						"supplier_part_no"
-					) or "",
+				"supplier_part_no": frappe.db.get_value(
+					"Item Supplier",
+					{"parent": item_data.get("item_code"), "supplier": sq_doc.supplier},
+					"supplier_part_no"
+				) or "",
+			})
+		
+		# Add technical bid documents to child table
+		for doc in quotation_data.get("technical_bid_docs", []):
+			if doc and isinstance(doc, dict):
+				sq_doc.append("technical_bid_docs", {
+					"document_name": doc.get("name"),
+					"file_url": doc.get("url"),
+					"file_size": doc.get("size"),
+					"uploaded_on": get_datetime()
+				})
+		
+		# Add commercial bid documents to child table
+		for doc in quotation_data.get("commercial_bid_docs", []):
+			if doc and isinstance(doc, dict):
+				sq_doc.append("commercial_bid_docs", {
+					"document_name": doc.get("name"),
+					"file_url": doc.get("url"),
+					"file_size": doc.get("size"),
+					"uploaded_on": get_datetime()
 				})
 		
 		# Set missing values and save
@@ -397,4 +480,3 @@ def get_quotations_for_supplier():
 	except Exception as e:
 		frappe.log_error(frappe.get_traceback(), "Get Quotations Error")
 		return []
-

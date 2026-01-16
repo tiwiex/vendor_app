@@ -82,6 +82,79 @@
 		</div>
 	</div>
 	{% endif %}
+	
+	<!-- Uploaded Documents -->
+	<div style="margin-top: 2rem;">
+		<h5>Additional Documents</h5>
+		
+		<div style="margin-top: 1rem;">
+			<label class="form-label">Technical Bid Documents:</label>
+			{% if technical_bid_docs and technical_bid_docs|length > 0 %}
+			<div style="margin-top: 0.5rem; border: 1px solid var(--border-color); border-radius: 3px;">
+				<table class="table table-sm mb-0">
+					<thead>
+						<tr>
+							<th>Document Name</th>
+							<th>File Size</th>
+							<th>Uploaded On</th>
+							<th>Action</th>
+						</tr>
+					</thead>
+					<tbody>
+						{% for doc in technical_bid_docs %}
+						<tr>
+							<td>{{ doc.document_name }}</td>
+							<td>{{ doc.file_size or "" }}</td>
+							<td>{{ doc.get_formatted("uploaded_on") if doc.uploaded_on else "" }}</td>
+							<td>
+								<a href="{{ doc.file_url }}" target="_blank" rel="noopener" class="btn btn-sm btn-primary">
+									<i class="fas fa-download"></i> Download
+								</a>
+							</td>
+						</tr>
+						{% endfor %}
+					</tbody>
+				</table>
+			</div>
+			{% else %}
+			<div style="color: var(--text-secondary); font-size: 0.9rem; margin-top: 0.5rem;">No documents uploaded.</div>
+			{% endif %}
+		</div>
+		
+		<div style="margin-top: 1.5rem;">
+			<label class="form-label">Commercial Bid Documents:</label>
+			{% if commercial_bid_docs and commercial_bid_docs|length > 0 %}
+			<div style="margin-top: 0.5rem; border: 1px solid var(--border-color); border-radius: 3px;">
+				<table class="table table-sm mb-0">
+					<thead>
+						<tr>
+							<th>Document Name</th>
+							<th>File Size</th>
+							<th>Uploaded On</th>
+							<th>Action</th>
+						</tr>
+					</thead>
+					<tbody>
+						{% for doc in commercial_bid_docs %}
+						<tr>
+							<td>{{ doc.document_name }}</td>
+							<td>{{ doc.file_size or "" }}</td>
+							<td>{{ doc.get_formatted("uploaded_on") if doc.uploaded_on else "" }}</td>
+							<td>
+								<a href="{{ doc.file_url }}" target="_blank" rel="noopener" class="btn btn-sm btn-primary">
+									<i class="fas fa-download"></i> Download
+								</a>
+							</td>
+						</tr>
+						{% endfor %}
+					</tbody>
+				</table>
+			</div>
+			{% else %}
+			<div style="color: var(--text-secondary); font-size: 0.9rem; margin-top: 0.5rem;">No documents uploaded.</div>
+			{% endif %}
+		</div>
+	</div>
 </div>
 
 <!-- Actions -->

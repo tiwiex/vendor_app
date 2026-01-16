@@ -2,6 +2,11 @@
 
 {% block title %}{{ doc.name }} - Vendor Portal{% endblock %}
 
+{% block head_include %}
+	{{ super() }}
+	<link href="https://unpkg.com/filepond@4.30.6/dist/filepond.min.css" rel="stylesheet">
+{% endblock %}
+
 {% block page_header %}
 <div style="margin-bottom: 1rem;">
 	<a href="/rfqs" style="color: var(--text-secondary); text-decoration: none; font-size: 0.9rem;">Request for Quotation</a>
@@ -131,6 +136,23 @@
 				style="height: 100px; {% if has_submitted_quotation %}background-color: #e9ecef; cursor: not-allowed;{% endif %}"
 			>{% if has_submitted_quotation and submitted_quotation %}{{ submitted_quotation.terms or "" }}{% elif draft_quotation_data %}{{ draft_quotation_data.terms }}{% endif %}</textarea>
 		</div>
+		
+		<!-- Document Uploads -->
+		<div style="margin-top: 2rem;">
+			<label class="form-label">Technical Bid Docs:</label>
+			{% if not has_submitted_quotation %}
+			<input type="file" id="technical_bid_docs" class="form-control" multiple>
+			{% endif %}
+			<div id="technical-docs-list" style="margin-top: 0.5rem;"></div>
+		</div>
+		
+		<div style="margin-top: 1.5rem;">
+			<label class="form-label">Commercial Bid Docs:</label>
+			{% if not has_submitted_quotation %}
+			<input type="file" id="commercial_bid_docs" class="form-control" multiple>
+			{% endif %}
+			<div id="commercial-docs-list" style="margin-top: 0.5rem;"></div>
+		</div>
 	</form>
 </div>
 
@@ -144,6 +166,7 @@
 {% endblock %}
 
 {% block page_script %}
+<script src="https://unpkg.com/filepond@4.30.6/dist/filepond.min.js"></script>
 <script>
 	// RFQ Data
 	const rfqData = {
@@ -155,11 +178,16 @@
 		currency_symbol: "{{ currency_symbol }}",
 		items: {{ doc.items | json }}
 	};
+	const csrfToken = "{{ csrf_token }}";
 	
 	// Draft quotation data if exists
 	const draftQuotation = {{ draft_quotation_data | tojson if draft_quotation_data else "null" }};
 	const hasSubmittedQuotation = {{ "true" if has_submitted_quotation else "false" }};
 	const submittedQuotation = {{ submitted_quotation | tojson if submitted_quotation else "null" }};
+	let technicalBidDocs = [];
+	let commercialBidDocs = [];
+	let technicalPond = null;
+	let commercialPond = null;
 
 	// Initialize RFQ form
 	document.addEventListener('DOMContentLoaded', function() {
@@ -211,6 +239,9 @@
 					submitQuotation();
 				});
 			}
+			
+			// Initialize FilePond uploaders
+			initializeFilePondUploaders();
 		}
 
 		// Load submitted quotation data if exists (read-only mode)
@@ -224,6 +255,12 @@
 		
 		// Initial calculation
 		calculateGrandTotal();
+		
+		// Render empty document lists if no draft or submitted quotation loaded
+		if (!draftQuotation && !submittedQuotation) {
+			renderDocList('technical-docs-list', technicalBidDocs, false, 'technical');
+			renderDocList('commercial-docs-list', commercialBidDocs, false, 'commercial');
+		}
 	}
 	
 	function loadDraftQuotationData(draftData) {
@@ -255,6 +292,12 @@
 		});
 		
 		calculateGrandTotal();
+		
+		// Load document lists
+		technicalBidDocs = normalizeDocList(draftData.technical_bid_docs);
+		commercialBidDocs = normalizeDocList(draftData.commercial_bid_docs);
+		renderDocList('technical-docs-list', technicalBidDocs, hasSubmittedQuotation, 'technical');
+		renderDocList('commercial-docs-list', commercialBidDocs, hasSubmittedQuotation, 'commercial');
 	}
 	
 	function loadDraftQuotation(quotationName) {
@@ -296,9 +339,165 @@
 			maximumFractionDigits: 2
 		}).format(num);
 	}
+	
+	function normalizeDocList(value) {
+		if (!value) {
+			return [];
+		}
+		if (Array.isArray(value)) {
+			return value;
+		}
+		try {
+			return JSON.parse(value);
+		} catch (err) {
+			return [value];
+		}
+	}
+	
+	function getFileNameFromUrl(url) {
+		if (!url) return 'File';
+		const parts = url.split('/');
+		return decodeURIComponent(parts[parts.length - 1] || 'File');
+	}
+	
+	function renderDocList(containerId, docs, readOnly, docType) {
+		const container = document.getElementById(containerId);
+		if (!container) return;
+		
+		if (!docs || docs.length === 0) {
+			container.innerHTML = '<div style="color: var(--text-secondary); font-size: 0.9rem;">No documents uploaded.</div>';
+			return;
+		}
+		
+		container.innerHTML = docs.map((doc, idx) => {
+			const url = typeof doc === 'string' ? doc : doc.url;
+			const name = typeof doc === 'string' ? getFileNameFromUrl(doc) : doc.name;
+			const size = typeof doc === 'string' ? '' : ` (${doc.size})`;
+			const removeBtn = readOnly ? '' : `<button type="button" class="btn btn-sm btn-outline-danger ms-2" onclick="removeDoc('${docType}', ${idx})">Remove</button>`;
+			return `
+				<div style="display: flex; align-items: center; margin-bottom: 0.5rem;">
+					<a href="${url}" target="_blank" rel="noopener">${name}${size}</a>
+					${removeBtn}
+				</div>
+			`;
+		}).join('');
+	}
+	
+	function formatFileSize(bytes) {
+		if (!bytes) return '';
+		const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+		if (bytes === 0) return '0 Bytes';
+		const i = Math.floor(Math.log(bytes) / Math.log(1024));
+		return Math.round(bytes / Math.pow(1024, i) * 100) / 100 + ' ' + sizes[i];
+	}
+
+	function initializeFilePondUploaders() {
+		const commonOptions = {
+			credits: false,
+			allowMultiple: true,
+			name: 'file',
+			server: {
+				process: {
+					url: '/api/method/upload_file',
+					method: 'POST',
+					withCredentials: true,
+					headers: {
+						'X-Frappe-CSRF-Token': getCSRFToken() || ''
+					},
+					ondata: (formData) => {
+						formData.append('is_private', 1);
+						return formData;
+					},
+					onload: (response) => {
+						try {
+							const data = JSON.parse(response);
+							if (data.message && data.message.file_url) {
+								return data.message.file_url;
+							}
+						} catch (err) {
+							// noop
+						}
+						throw new Error('Upload failed');
+					}
+				}
+			}
+		};
+		
+		const technicalInput = document.getElementById('technical_bid_docs');
+		if (technicalInput) {
+			technicalPond = FilePond.create(technicalInput, commonOptions);
+			technicalPond.on('processfile', (error, file) => {
+				if (error || !file || !file.serverId) return;
+				// Store document metadata for child table
+				const docMeta = {
+					name: file.filename,
+					url: file.serverId,
+					size: formatFileSize(file.fileSize)
+				};
+				technicalBidDocs.push(docMeta);
+				renderDocList('technical-docs-list', technicalBidDocs, false, 'technical');
+			});
+			technicalPond.on('removefile', (error, file) => {
+				if (error || !file || !file.serverId) return;
+				technicalBidDocs = technicalBidDocs.filter(doc => doc.url !== file.serverId);
+				renderDocList('technical-docs-list', technicalBidDocs, false, 'technical');
+			});
+		}
+		
+		const commercialInput = document.getElementById('commercial_bid_docs');
+		if (commercialInput) {
+			commercialPond = FilePond.create(commercialInput, commonOptions);
+			commercialPond.on('processfile', (error, file) => {
+				if (error || !file || !file.serverId) return;
+				// Store document metadata for child table
+				const docMeta = {
+					name: file.filename,
+					url: file.serverId,
+					size: formatFileSize(file.fileSize)
+				};
+				commercialBidDocs.push(docMeta);
+				renderDocList('commercial-docs-list', commercialBidDocs, false, 'commercial');
+			});
+			commercialPond.on('removefile', (error, file) => {
+				if (error || !file || !file.serverId) return;
+				commercialBidDocs = commercialBidDocs.filter(doc => doc.url !== file.serverId);
+				renderDocList('commercial-docs-list', commercialBidDocs, false, 'commercial');
+			});
+		}
+	}
+
+	async function waitForUploadsComplete() {
+		const ponds = [technicalPond, commercialPond].filter(Boolean);
+		if (!ponds.length) {
+			return true;
+		}
+		try {
+			const hasPending = ponds.some(pond => pond.getFiles().some(file => file.status !== FilePond.FileStatus.PROCESSING_COMPLETE));
+			if (!hasPending) {
+				return true;
+			}
+			await Promise.all(ponds.map(pond => pond.processFiles()));
+			return true;
+		} catch (err) {
+			return false;
+		}
+	}
+	
+	function removeDoc(docType, index) {
+		if (docType === 'technical') {
+			technicalBidDocs.splice(index, 1);
+			renderDocList('technical-docs-list', technicalBidDocs, false, 'technical');
+		} else {
+			commercialBidDocs.splice(index, 1);
+			renderDocList('commercial-docs-list', commercialBidDocs, false, 'commercial');
+		}
+	}
 
 	function getCSRFToken() {
 		// Get CSRF token from meta tag or cookie
+		if (csrfToken) {
+			return csrfToken;
+		}
 		const metaTag = document.querySelector('meta[name="csrf-token"]');
 		if (metaTag) {
 			return metaTag.getAttribute('content');
@@ -312,6 +511,51 @@
 			}
 		}
 		return '';
+	}
+	
+	function extractErrorMessage(data) {
+		if (!data) {
+			return 'Request failed. Please try again.';
+		}
+		if (data.message && data.message.message) {
+			return data.message.message;
+		}
+		if (data.message && typeof data.message === 'string') {
+			return data.message;
+		}
+		if (data._server_messages) {
+			try {
+				const msgs = JSON.parse(data._server_messages);
+				if (Array.isArray(msgs) && msgs.length) {
+					return msgs.map(m => {
+						try {
+							const parsed = JSON.parse(m);
+							return parsed.message || m;
+						} catch (err) {
+							return m;
+						}
+					}).join('<br>');
+				}
+			} catch (err) {
+				return data._server_messages;
+			}
+		}
+		return 'Request failed. Please try again.';
+	}
+	
+	async function parseResponse(response) {
+		const text = await response.text();
+		let data = null;
+		try {
+			data = JSON.parse(text);
+		} catch (err) {
+			data = null;
+		}
+		if (!response.ok) {
+			const msg = extractErrorMessage(data);
+			throw new Error(msg);
+		}
+		return data;
 	}
 
 	function showAlert(message, type = 'info') {
@@ -334,37 +578,49 @@
 		}, 5000);
 	}
 
-	function submitQuotation() {
-		// Validate form (only rate, quantity is readonly)
-		let isValid = true;
-		document.querySelectorAll('.rfq-rate').forEach(input => {
-			const val = parseFloat(input.value);
-			if (isNaN(val) || val < 0) {
-				isValid = false;
-				input.classList.add('is-invalid');
-			} else {
-				input.classList.remove('is-invalid');
+	async function submitQuotation() {
+		try {
+			const uploadsReady = await waitForUploadsComplete();
+			if (!uploadsReady) {
+				showAlert('Please wait for all files to finish uploading before submitting.', 'warning');
+				return;
 			}
-		});
 
-		if (!isValid) {
-			showAlert('Please fill in all rate fields with valid values', 'danger');
-			return;
-		}
+			// Validate form (only rate, quantity is readonly)
+			let isValid = true;
+			document.querySelectorAll('.rfq-rate').forEach(input => {
+				const val = parseFloat(input.value);
+				if (isNaN(val) || val < 0) {
+					isValid = false;
+					input.classList.add('is-invalid');
+				} else {
+					input.classList.remove('is-invalid');
+				}
+			});
 
-		// Get selected currency
-		const currencySelect = document.getElementById('quotation_currency');
-		const selectedCurrency = currencySelect ? currencySelect.value : rfqData.currency;
+			if (!isValid) {
+				showAlert('Please fill in all rate fields with valid values', 'danger');
+				return;
+			}
 
-		// Prepare quotation data
-		const quotationData = {
-			supplier: rfqData.supplier,
-			company: rfqData.company,
-			currency: selectedCurrency,
-			buying_price_list: rfqData.buying_price_list,
-			terms: document.getElementById('terms').value,
-			items: []
-		};
+			// Get selected currency
+			const currencySelect = document.getElementById('quotation_currency');
+			const selectedCurrency = currencySelect ? currencySelect.value : rfqData.currency;
+
+			console.log('Technical docs:', technicalBidDocs);
+			console.log('Commercial docs:', commercialBidDocs);
+
+			// Prepare quotation data
+			const quotationData = {
+				supplier: rfqData.supplier,
+				company: rfqData.company,
+				currency: selectedCurrency,
+				buying_price_list: rfqData.buying_price_list,
+				terms: document.getElementById('terms').value,
+				technical_bid_docs: technicalBidDocs,
+				commercial_bid_docs: commercialBidDocs,
+				items: []
+			};
 
 		// Collect items
 		document.querySelectorAll('.rfq-item').forEach(item => {
@@ -384,53 +640,58 @@
 			}
 		});
 
-		if (quotationData.items.length === 0) {
-			showAlert('Please enter a rate greater than zero for at least one item', 'danger');
-			return;
-		}
+			if (quotationData.items.length === 0) {
+				showAlert('Please enter a rate greater than zero for at least one item', 'danger');
+				return;
+			}
 
-		// Check if updating existing draft
-		const draftName = draftQuotation ? draftQuotation.name : null;
-		
-		// Show loading
-		document.getElementById('loading-overlay').style.display = 'flex';
-		document.querySelector('#loading-overlay p').textContent = 'Submitting quotation...';
+			console.log('Submitting quotation data:', quotationData);
 
-		// Submit quotation using fetch API
-		const formData = new FormData();
-		formData.append('quotation_data', JSON.stringify(quotationData));
-		
-		fetch('/api/method/vendor_app.api.quotation.create_and_submit_quotation', {
-			method: 'POST',
-			headers: {
-				'X-Frappe-CSRF-Token': getCSRFToken() || ''
-			},
-			credentials: 'include',
-			body: formData
-		})
-		.then(response => response.json())
-		.then(data => {
+			// Check if updating existing draft
+			const draftName = draftQuotation ? draftQuotation.name : null;
+			
+			// Show loading
+			document.getElementById('loading-overlay').style.display = 'flex';
+			document.querySelector('#loading-overlay p').textContent = 'Submitting quotation...';
+
+			// Submit quotation using fetch API
+			const formData = new FormData();
+			formData.append('quotation_data', JSON.stringify(quotationData));
+			
+			const response = await fetch('/api/method/vendor_app.api.quotation.create_and_submit_quotation', {
+				method: 'POST',
+				headers: {
+					'X-Frappe-CSRF-Token': getCSRFToken() || ''
+				},
+				credentials: 'include',
+				body: formData
+			});
+			
+			const data = await parseResponse(response);
 			document.getElementById('loading-overlay').style.display = 'none';
 			
+			console.log('Server response:', data);
+			
 			if (data.message && data.message.success) {
-				showAlert('Quotation submitted successfully!', 'success');
-				
-				setTimeout(function() {
-					window.location.href = '/supplier_quotation_detail?name=' + encodeURIComponent(data.message.quotation_name);
-				}, 1500);
+				window.location.href = '/supplier_quotation_detail?name=' + encodeURIComponent(data.message.quotation_name);
 			} else {
 				const errorMsg = data.message && data.message.message ? data.message.message : 'Error submitting quotation. Please try again.';
 				showAlert(errorMsg, 'danger');
 			}
-		})
-		.catch(error => {
+		} catch (error) {
 			document.getElementById('loading-overlay').style.display = 'none';
-			console.error('Error:', error);
-			showAlert('Error submitting quotation. Please try again.', 'danger');
-		});
+			console.error('Submission error:', error);
+			showAlert(error.message || 'Error submitting quotation. Please try again.', 'danger');
+		}
 	}
 	
-	function saveDraftQuotation() {
+	async function saveDraftQuotation() {
+		const uploadsReady = await waitForUploadsComplete();
+		if (!uploadsReady) {
+			showAlert('Please wait for all files to finish uploading before saving.', 'warning');
+			return;
+		}
+
 		// Get selected currency
 		const currencySelect = document.getElementById('quotation_currency');
 		const selectedCurrency = currencySelect ? currencySelect.value : rfqData.currency;
@@ -442,6 +703,8 @@
 			currency: selectedCurrency,
 			buying_price_list: rfqData.buying_price_list,
 			terms: document.getElementById('terms').value,
+			technical_bid_docs: technicalBidDocs,
+			commercial_bid_docs: commercialBidDocs,
 			rfq_name: "{{ doc.name }}", // Include RFQ name for draft lookup
 			items: []
 		};
@@ -486,7 +749,7 @@
 				credentials: 'include',
 				body: formData
 			})
-			.then(response => response.json())
+			.then(response => parseResponse(response))
 			.then(data => {
 				document.getElementById('loading-overlay').style.display = 'none';
 				
@@ -503,7 +766,7 @@
 			.catch(error => {
 				document.getElementById('loading-overlay').style.display = 'none';
 				console.error('Error:', error);
-				showAlert('Error saving draft. Please try again.', 'danger');
+				showAlert(error.message || 'Error saving draft. Please try again.', 'danger');
 			});
 		} else {
 			// Create new draft
@@ -517,7 +780,7 @@
 				credentials: 'include',
 				body: formData
 			})
-			.then(response => response.json())
+			.then(response => parseResponse(response))
 			.then(data => {
 				document.getElementById('loading-overlay').style.display = 'none';
 				
@@ -541,7 +804,7 @@
 			.catch(error => {
 				document.getElementById('loading-overlay').style.display = 'none';
 				console.error('Error:', error);
-				showAlert('Error saving draft. Please try again.', 'danger');
+				showAlert(error.message || 'Error saving draft. Please try again.', 'danger');
 			});
 		}
 	}
