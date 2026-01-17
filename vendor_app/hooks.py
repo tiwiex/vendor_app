@@ -34,8 +34,30 @@ web_include_css = "/assets/vendor_app/css/vendor_portal.css"
 
 # Fixtures
 fixtures = [
-	"fixtures/supplier_quotation_technical_bid.json",
-	"fixtures/supplier_quotation_commercial_bid.json",
+	{
+		"doctype": "DocType",
+		"filters": [
+			["name", "in", ["Vendor Supplier Quotation Technical Bid", "Vendor Supplier Quotation Commercial Bid"]]
+		]
+	},
+	{
+		"doctype": "Role",
+		"filters": [
+			["name", "=", "Bid Opening Committee"]
+		]
+	},
+	{
+		"doctype": "Workflow State",
+		"filters": [
+			["name", "in", ["Sealed", "Technical Opened", "Commercial Opened"]]
+		]
+	},
+	{
+		"doctype": "Workflow",
+		"filters": [
+			["name", "=", "Supplier Quotation Sealed Bid"]
+		]
+	},
 	{
 		"dt": "Custom Field",
 		"filters": [
@@ -158,7 +180,10 @@ fixtures = [
 
 doc_events = {
 	"Supplier Quotation": {
-		"on_submit": "vendor_app.utils.email_notifications.send_bid_notifications"
+		"on_submit": "vendor_app.utils.email_notifications.send_bid_notifications",
+		"after_submit": "vendor_app.utils.workflow_handlers.auto_seal_bid",
+		"before_save": "vendor_app.utils.workflow_handlers.validate_bid_opening_permissions",
+		"on_update_after_submit": "vendor_app.utils.workflow_handlers.on_workflow_state_change"
 	}
 }
 

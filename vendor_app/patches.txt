@@ -5,3 +5,4 @@
 [post_model_sync]
 # Patches added in this section will be executed after doctypes are migrated
 vendor_app.patches.create_vendor_child_doctypes
+vendor_app.patches.fix_submitted_quotations

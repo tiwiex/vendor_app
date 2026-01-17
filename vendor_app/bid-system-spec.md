@@ -352,3 +352,4 @@ END OF SPEC
 Prompts
 
 “Read bid-system-spec.md. Implement Phase A only. Do not touch ERPNext core. Use custom app / workflow / permissions.”
+
