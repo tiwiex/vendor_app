@@ -29,17 +29,169 @@
 
 {% block content %}
 {% if has_submitted_quotation %}
-<!-- Read-only form when quotation is submitted -->
+<!-- Read-only display when quotation is submitted -->
 <div style="background-color: #e7f3ff; border: 1px solid #b8daff; border-radius: 3px; padding: 1rem; margin-bottom: 1.5rem;">
 	<i class="fas fa-info-circle" style="margin-right: 0.5rem;"></i>
-	<strong>Quotation Submitted:</strong> A quotation has already been submitted for this RFQ. The form below is displayed in read-only mode.
+	<strong>Quotation Submitted:</strong> A quotation has already been submitted for this RFQ.
 	{% if submitted_quotation %}
 	<a href="/supplier_quotation_detail?name={{ submitted_quotation.name }}" class="btn btn-sm btn-primary" style="margin-left: 1rem;">
-		View Quotation: {{ submitted_quotation.name }}
+		View Full Quotation: {{ submitted_quotation.name }}
 	</a>
 	{% endif %}
 </div>
+
+<!-- Display submitted quotation data in read-only format -->
+<div style="margin-top: 1rem;">
+	<div style="display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 1rem; padding: 0.75rem; background-color: #fafbfc; border-bottom: 1px solid var(--border-color); font-weight: 600; font-size: 0.9rem;">
+		<div>Items</div>
+		<div style="text-align: right;">Qty</div>
+		<div style="text-align: right;">Rate</div>
+		<div style="text-align: right;">Amount</div>
+	</div>
+	
+	{% for item in doc.items %}
+	<div style="background-color: #fff; border-bottom: 1px solid var(--border-color); padding: 0.75rem; display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 1rem; align-items: center;">
+		<div>
+			<div style="font-weight: 600;">{{ item.item_name }}</div>
+			{% if item.description %}
+			<div style="font-size: 0.85rem; color: var(--text-secondary); margin-top: 0.25rem;">{{ item.description }}</div>
+			{% endif %}
+			<div style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 0.25rem;">UOM: {{ item.uom or "Unit" }}</div>
+		</div>
+		<div style="text-align: right;">{{ item.qty }}</div>
+		<div style="text-align: right;">
+			{% if submitted_quotation_items_map and submitted_quotation_items_map.get(item.idx) %}
+				{{ "%.2f"|format(submitted_quotation_items_map[item.idx].rate) }}
+			{% else %}
+				-
+			{% endif %}
+		</div>
+		<div style="text-align: right;">
+			{% if submitted_quotation_items_map and submitted_quotation_items_map.get(item.idx) %}
+				{{ "%.2f"|format(submitted_quotation_items_map[item.idx].rate * item.qty) }}
+			{% else %}
+				-
+			{% endif %}
+		</div>
+	</div>
+	{% endfor %}
+	
+	<!-- Totals -->
+	<div style="background-color: #fafbfc; padding: 0.75rem; border-top: 2px solid var(--border-color);">
+		<div style="display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 1rem;">
+			<div></div>
+			<div></div>
+			<div style="text-align: right; font-weight: 600;">Grand Total:</div>
+			<div style="text-align: right; font-weight: 600;" id="display-grand-total">
+				{% if submitted_quotation %}
+					{{ submitted_quotation.currency }} 
+					{% set total = namespace(value=0) %}
+					{% for item in doc.items %}
+						{% if submitted_quotation_items_map and submitted_quotation_items_map.get(item.idx) %}
+							{% set total.value = total.value + (submitted_quotation_items_map[item.idx].rate * item.qty) %}
+						{% endif %}
+					{% endfor %}
+					{{ "%.2f"|format(total.value) }}
+				{% else %}
+					$ 0.00
+				{% endif %}
+			</div>
+		</div>
+	</div>
+</div>
+
+<!-- Currency -->
+<div style="margin-top: 2rem;">
+	<label class="form-label">Currency:</label>
+	<div style="padding: 0.5rem; background-color: #e9ecef; border-radius: 3px; display: inline-block;">
+		{% if submitted_quotation %}{{ submitted_quotation.currency }}{% else %}{{ currency }}{% endif %}
+	</div>
+</div>
+
+<!-- Terms -->
+{% if submitted_quotation and submitted_quotation.terms %}
+<div style="margin-top: 2rem;">
+	<label class="form-label">Notes:</label>
+	<div style="border: 1px solid var(--border-color); border-radius: 3px; padding: 1rem; background-color: #fafbfc; margin-top: 0.5rem;">
+		{{ submitted_quotation.terms }}
+	</div>
+</div>
 {% endif %}
+
+<!-- Documents -->
+{% if submitted_quotation %}
+<div style="margin-top: 2rem;">
+	<h5>Uploaded Documents</h5>
+	
+	<div style="margin-top: 1rem;">
+		<label class="form-label">Technical Bid Documents:</label>
+		{% if submitted_quotation.technical_bid_docs and submitted_quotation.technical_bid_docs|length > 0 %}
+		<div style="margin-top: 0.5rem; border: 1px solid var(--border-color); border-radius: 3px;">
+			<table class="table table-sm mb-0">
+				<thead>
+					<tr>
+						<th>Document Name</th>
+						<th>File Size</th>
+						<th>Action</th>
+					</tr>
+				</thead>
+				<tbody>
+					{% for doc in submitted_quotation.technical_bid_docs %}
+					<tr>
+						<td>{{ doc.name }}</td>
+						<td>{{ doc.size or "" }}</td>
+						<td>
+							<a href="{{ doc.url }}" target="_blank" rel="noopener" class="btn btn-sm btn-primary">
+								<i class="fas fa-download"></i> Download
+							</a>
+						</td>
+					</tr>
+					{% endfor %}
+				</tbody>
+			</table>
+		</div>
+		{% else %}
+		<div style="color: var(--text-secondary); font-size: 0.9rem; margin-top: 0.5rem;">No documents uploaded.</div>
+		{% endif %}
+	</div>
+	
+	<div style="margin-top: 1.5rem;">
+		<label class="form-label">Commercial Bid Documents:</label>
+		{% if submitted_quotation.commercial_bid_docs and submitted_quotation.commercial_bid_docs|length > 0 %}
+		<div style="margin-top: 0.5rem; border: 1px solid var(--border-color); border-radius: 3px;">
+			<table class="table table-sm mb-0">
+				<thead>
+					<tr>
+						<th>Document Name</th>
+						<th>File Size</th>
+						<th>Action</th>
+					</tr>
+				</thead>
+				<tbody>
+					{% for doc in submitted_quotation.commercial_bid_docs %}
+					<tr>
+						<td>{{ doc.name }}</td>
+						<td>{{ doc.size or "" }}</td>
+						<td>
+							<a href="{{ doc.url }}" target="_blank" rel="noopener" class="btn btn-sm btn-primary">
+								<i class="fas fa-download"></i> Download
+							</a>
+						</td>
+					</tr>
+					{% endfor %}
+				</tbody>
+			</table>
+		</div>
+	{% else %}
+	<div style="color: var(--text-secondary); font-size: 0.9rem; margin-top: 0.5rem;">No documents uploaded.</div>
+	{% endif %}
+	</div>
+</div>
+{% endif %}
+<!-- End of submitted_quotation documents section -->
+
+{% else %}
+<!-- Editable form when no quotation submitted -->
 <!-- Items Form -->
 <div style="margin-top: 1rem;">
 	<div style="display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 1rem; padding: 0.75rem; background-color: #fafbfc; border-bottom: 1px solid var(--border-color); font-weight: 600; font-size: 0.9rem;">
@@ -73,18 +225,18 @@
 					>
 					<div style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 0.25rem;">UOM: {{ item.uom or "Unit" }}</div>
 				</div>
-				<div style="text-align: right;">
-					<input 
-						type="number" 
-						class="form-control rfq-rate" 
-						id="rate-{{ item.idx }}"
-						data-idx="{{ item.idx }}"
-						value="{% if has_submitted_quotation and submitted_quotation_items_map and item.idx in submitted_quotation_items_map %}{{ submitted_quotation_items_map[item.idx].rate or 0 }}{% elif draft_quotation_data and draft_quotation_data.items %}{{ (draft_quotation_data.items | selectattr('idx', 'equalto', item.idx) | first).rate or 0 }}{% else %}0{% endif %}"
-						min="0"
-						step="0.01"
-						{% if has_submitted_quotation %}readonly style="text-align: right; background-color: #e9ecef; cursor: not-allowed;"{% else %}required style="text-align: right;"{% endif %}
-					>
-				</div>
+			<div style="text-align: right;">
+				<input 
+					type="number" 
+					class="form-control rfq-rate" 
+					id="rate-{{ item.idx }}"
+					data-idx="{{ item.idx }}"
+					value="{% if has_submitted_quotation and submitted_quotation_items_map %}{{ submitted_quotation_items_map.get(item.idx, {}).get('rate', 0) }}{% elif draft_quotation_data and draft_quotation_data.items %}{{ (draft_quotation_data.items | selectattr('idx', 'equalto', item.idx) | first).rate or 0 }}{% else %}0{% endif %}"
+					min="0"
+					step="0.01"
+					{% if has_submitted_quotation %}readonly style="text-align: right; background-color: #e9ecef; cursor: not-allowed;"{% else %}required style="text-align: right;"{% endif %}
+				>
+			</div>
 				<div style="text-align: right;">
 					<input 
 						type="text" 
@@ -159,11 +311,16 @@
 <!-- Loading Overlay -->
 <div id="loading-overlay" class="spinner-overlay" style="display: none;">
 	<div class="text-center text-white">
-		<div class="spinner-border"></div>
-		<p>Submitting quotation...</p>
+	<div class="spinner-border"></div>
+	<p>Submitting quotation...</p>
 	</div>
 </div>
+
+{% endif %}
+<!-- End of if/else for submitted vs editable form -->
+
 {% endblock %}
+<!-- End of content block -->
 
 {% block page_script %}
 <script src="https://unpkg.com/filepond@4.30.6/dist/filepond.min.js"></script>
@@ -192,6 +349,13 @@
 	// Initialize RFQ form
 	document.addEventListener('DOMContentLoaded', function() {
 		initializeRFQForm();
+		
+		// Calculate amounts and totals on page load for submitted quotations
+		document.querySelectorAll('.rfq-item').forEach(item => {
+			const idx = parseInt(item.dataset.itemIdx);
+			calculateItemAmount(idx);
+		});
+		calculateGrandTotal();
 	});
 
 	function initializeRFQForm() {
@@ -828,13 +992,15 @@
 					showAlert(errorMsg, 'danger');
 				}
 			})
-			.catch(error => {
-				document.getElementById('loading-overlay').style.display = 'none';
-				console.error('Error:', error);
-				showAlert(error.message || 'Error saving draft. Please try again.', 'danger');
-			});
-		}
+		.catch(error => {
+			document.getElementById('loading-overlay').style.display = 'none';
+			console.error('Error:', error);
+			showAlert(error.message || 'Error saving draft. Please try again.', 'danger');
+		});
 	}
+}
 </script>
+
 {% endblock %}
+<!-- End of page_script block -->
 

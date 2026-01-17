@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bid System Reference - Visual Documentation</title>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            line-height: 1.6;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        h1 {
+            color: #2c3e50;
+            border-bottom: 3px solid #3498db;
+            padding-bottom: 10px;
+        }
+        h2 {
+            color: #34495e;
+            margin-top: 30px;
+            border-left: 4px solid #3498db;
+            padding-left: 15px;
+        }
+        .diagram {
+            background: #fafafa;
+            padding: 20px;
+            border-radius: 5px;
+            margin: 20px 0;
+            border: 1px solid #e0e0e0;
+        }
+        .badge {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 4px;
+            font-size: 14px;
+            font-weight: 600;
+            margin: 0 5px;
+        }
+        .badge-gray { background: #6c757d; color: white; }
+        .badge-green { background: #28a745; color: white; }
+        .badge-blue { background: #007bff; color: white; }
+        .badge-orange { background: #fd7e14; color: white; }
+        .table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+        }
+        .table th, .table td {
+            padding: 12px;
+            text-align: left;
+            border: 1px solid #ddd;
+        }
+        .table th {
+            background: #3498db;
+            color: white;
+            font-weight: 600;
+        }
+        .table tr:nth-child(even) {
+            background: #f9f9f9;
+        }
+        .note {
+            background: #e7f3ff;
+            border-left: 4px solid #2196F3;
+            padding: 15px;
+            margin: 20px 0;
+            border-radius: 4px;
+        }
+        .note strong {
+            color: #2196F3;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔒 Bid System Visual Reference</h1>
+        <p><strong>Last Updated:</strong> January 17, 2026</p>
+        <p>This document contains visual diagrams for the Sealed Bid Workflow system in ERPNext.</p>
+    </div>
+
+    <div class="container">
+        <h2>📊 Workflow States & Transitions</h2>
+        
+        <h3>State Diagram</h3>
+        <div class="diagram">
+            <div class="mermaid">
+graph LR
+    A[Draft] -->|Submit| B[Sealed]
+    B -->|Open Technical Bid| C[Technical Opened]
+    C -->|Open Commercial Bid| D[Commercial Opened]
+    
+    style A fill:#808080,color:#fff
+    style B fill:#28a745,color:#fff
+    style C fill:#007bff,color:#fff
+    style D fill:#fd7e14,color:#fff
+            </div>
+        </div>
+
+        <h3>Status Badges</h3>
+        <p>
+            <span class="badge badge-gray">Draft</span> Initial state, can be edited<br><br>
+            <span class="badge badge-green">Sealed</span> Bid is sealed, no one can view contents<br><br>
+            <span class="badge badge-blue">Technical Opened</span> Technical documents visible<br><br>
+            <span class="badge badge-orange">Commercial Opened</span> All documents + pricing visible
+        </p>
+
+        <h3>Transition Rules</h3>
+        <table class="table">
+            <tr>
+                <th>From State</th>
+                <th>Action</th>
+                <th>Next State</th>
+                <th>Allowed Role</th>
+            </tr>
+            <tr>
+                <td>Draft</td>
+                <td>Submit</td>
+                <td>Sealed</td>
+                <td>All</td>
+            </tr>
+            <tr>
+                <td>Sealed</td>
+                <td>Open Technical Bid</td>
+                <td>Technical Opened</td>
+                <td>Bid Opening Committee</td>
+            </tr>
+            <tr>
+                <td>Technical Opened</td>
+                <td>Open Commercial Bid</td>
+                <td>Commercial Opened</td>
+                <td>Bid Opening Committee</td>
+            </tr>
+        </table>
+    </div>
+
+    <div class="container">
+        <h2>🔄 Supplier Submission Flow</h2>
+        <div class="diagram">
+            <div class="mermaid">
+flowchart TD
+    A[Supplier Views RFQ] --> B{Has Draft?}
+    B -->|Yes| C[Load Draft]
+    B -->|No| D[Create New Draft]
+    
+    C --> E[Fill Rates & Upload Docs]
+    D --> E
+    
+    E --> F[Save as Draft]
+    F --> G{Ready to Submit?}
+    
+    G -->|No| E
+    G -->|Yes| H[Submit Quotation]
+    
+    H --> I[API: create_and_submit_quotation]
+    I --> J[Fetch RFQ schedule_date]
+    J --> K[Set valid_till = schedule_date]
+    K --> L[Create Supplier Quotation]
+    L --> M[Submit Document]
+    M --> N[Workflow: Auto-seal]
+    N --> O[Status: Sealed]
+    
+    style O fill:#28a745,color:#fff
+    style E fill:#e3f2fd
+    style H fill:#fff3cd
+            </div>
+        </div>
+    </div>
+
+    <div class="container">
+        <h2>🔓 Bid Opening Flow</h2>
+        <div class="diagram">
+            <div class="mermaid">
+flowchart TD
+    A[Sealed Quotations] --> B[Bid Opening Committee]
+    B --> C{Opening Type?}
+    
+    C -->|Technical| D[Click: Open Technical Bid]
+    D --> E[workflow_state = Technical Opened]
+    E --> F[Technical Docs Visible]
+    F --> G[Evaluators Review Technical]
+    
+    C -->|Commercial| H[Click: Open Commercial Bid]
+    H --> I[workflow_state = Commercial Opened]
+    I --> J[All Docs + Pricing Visible]
+    J --> K[Evaluators Review Commercial]
+    
+    style E fill:#007bff,color:#fff
+    style I fill:#fd7e14,color:#fff
+    style F fill:#e3f2fd
+    style J fill:#fff3cd
+            </div>
+        </div>
+    </div>
+
+    <div class="container">
+        <h2>📱 Portal View Structure</h2>
+        <div class="diagram">
+            <div class="mermaid">
+graph TD
+    A[/vendor_portal<br/>Homepage] --> B[/rfqs<br/>RFQ List]
+    A --> C[/supplier_quotations<br/>Quotation List]
+    
+    B --> D[/rfq_detail?name=XXX<br/>RFQ Detail & Submission]
+    C --> E[/supplier_quotation_detail?name=XXX<br/>Quotation Detail]
+    
+    D -->|Submit| F[Create Quotation]
+    D -->|Save| G[Save as Draft]
+    
+    F --> H[Auto-seal]
+    H --> E
+    
+    style A fill:#3498db,color:#fff
+    style B fill:#e8f5e9
+    style C fill:#e8f5e9
+    style D fill:#fff3cd
+    style E fill:#e1f5fe
+    style H fill:#28a745,color:#fff
+            </div>
+        </div>
+    </div>
+
+    <div class="container">
+        <h2>🔐 Role Hierarchy & Permissions</h2>
+        <div class="diagram">
+            <div class="mermaid">
+graph TD
+    A[System Manager] --> B[Bid Opening Committee]
+    A --> C[C&P Officer]
+    B --> D[Evaluator]
+    C --> D
+    D --> E[Supplier Portal User]
+    
+    style A fill:#e74c3c,color:#fff
+    style B fill:#f39c12,color:#fff
+    style C fill:#3498db,color:#fff
+    style D fill:#2ecc71,color:#fff
+    style E fill:#95a5a6,color:#fff
+            </div>
+        </div>
+
+        <h3>Access Control Matrix</h3>
+        <table class="table">
+            <tr>
+                <th>Role</th>
+                <th>Draft</th>
+                <th>Sealed</th>
+                <th>Technical Opened</th>
+                <th>Commercial Opened</th>
+            </tr>
+            <tr>
+                <td><strong>Supplier</strong></td>
+                <td>✅ Edit (own)</td>
+                <td>✅ View (own)</td>
+                <td>✅ View (own)</td>
+                <td>✅ View (own)</td>
+            </tr>
+            <tr>
+                <td><strong>C&P Officer</strong></td>
+                <td>✅ View all</td>
+                <td>❌ No access</td>
+                <td>❌ No access</td>
+                <td>✅ View all</td>
+            </tr>
+            <tr>
+                <td><strong>Evaluator</strong></td>
+                <td>✅ View all</td>
+                <td>❌ No access</td>
+                <td>✅ View technical</td>
+                <td>✅ View all</td>
+            </tr>
+            <tr>
+                <td><strong>Bid Opening Committee</strong></td>
+                <td>✅ View all</td>
+                <td>✅ Can open</td>
+                <td>✅ Can open</td>
+                <td>✅ View all</td>
+            </tr>
+            <tr>
+                <td><strong>System Manager</strong></td>
+                <td>✅ Full access</td>
+                <td>✅ Full access</td>
+                <td>✅ Full access</td>
+                <td>✅ Full access</td>
+            </tr>
+        </table>
+    </div>
+
+    <div class="container">
+        <h2>💾 Data Architecture</h2>
+        <div class="diagram">
+            <div class="mermaid">
+erDiagram
+    SUPPLIER_QUOTATION ||--o{ QUOTATION_ITEM : contains
+    SUPPLIER_QUOTATION ||--o{ TECHNICAL_BID_DOC : has
+    SUPPLIER_QUOTATION ||--o{ COMMERCIAL_BID_DOC : has
+    SUPPLIER_QUOTATION }o--|| SUPPLIER : "submitted by"
+    SUPPLIER_QUOTATION }o--|| COMPANY : "for"
+    QUOTATION_ITEM }o--|| REQUEST_FOR_QUOTATION : "responds to"
+    
+    SUPPLIER_QUOTATION {
+        string name PK
+        string supplier FK
+        string company FK
+        date transaction_date
+        date valid_till
+        string currency
+        int docstatus
+        string workflow_state
+        text terms
+    }
+    
+    QUOTATION_ITEM {
+        string name PK
+        string parent FK
+        string item_code
+        float qty
+        float rate
+        string rfq_reference
+    }
+    
+    TECHNICAL_BID_DOC {
+        string name PK
+        string parent FK
+        string document_name
+        string file_url
+        string file_size
+        datetime uploaded_on
+    }
+    
+    COMMERCIAL_BID_DOC {
+        string name PK
+        string parent FK
+        string document_name
+        string file_url
+        string file_size
+        datetime uploaded_on
+    }
+            </div>
+        </div>
+    </div>
+
+    <div class="container">
+        <h2>⚙️ System Integration</h2>
+        <div class="diagram">
+            <div class="mermaid">
+sequenceDiagram
+    participant S as Supplier
+    participant P as Portal
+    participant API as API Layer
+    participant DB as Database
+    participant WF as Workflow Engine
+    participant Email as Email System
+    
+    S->>P: Submit Quotation
+    P->>API: POST /create_and_submit_quotation
+    API->>DB: Fetch RFQ schedule_date
+    DB-->>API: Return schedule_date
+    API->>API: Set valid_till = schedule_date
+    API->>DB: Create Supplier Quotation
+    DB-->>API: Document created
+    API->>DB: Submit document (docstatus=1)
+    DB->>WF: Trigger workflow
+    WF->>WF: Auto-transition to Sealed
+    WF->>DB: Update workflow_state
+    DB->>Email: Send notifications
+    Email-->>S: Confirmation email
+    API-->>P: Success response
+    P-->>S: Show success message
+            </div>
+        </div>
+    </div>
+
+    <div class="container">
+        <div class="note">
+            <strong>📌 Key Learnings:</strong>
+            <ul>
+                <li><strong>Workflow State vs Doc Status:</strong> docstatus controls edit permissions (0=Draft, 1=Submitted), while workflow_state controls business logic flow</li>
+                <li><strong>List View Requirement:</strong> workflow_state field MUST be added to list view columns for status indicators to work</li>
+                <li><strong>Valid Till Auto-Population:</strong> Automatically uses RFQ schedule_date to ensure field is always populated</li>
+                <li><strong>Client Script vs JS File:</strong> Client Scripts don't require asset building, making them ideal for quick deployments</li>
+            </ul>
+        </div>
+    </div>
+
+    <script>
+        mermaid.initialize({ 
+            startOnLoad: true,
+            theme: 'default',
+            flowchart: {
+                useMaxWidth: true,
+                htmlLabels: true,
+                curve: 'basis'
+            }
+        });
+    </script>
+</body>
+</html>
+

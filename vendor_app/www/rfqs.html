@@ -23,15 +23,7 @@
 			{% if rfq.is_expired %}
 			<span class="badge bg-danger">Expired</span>
 			{% elif rfq.quote_status == "Received" %}
-				{% if rfq.submitted_quotation_workflow_state == "Sealed" %}
-				<span class="badge bg-success">Sealed</span>
-				{% elif rfq.submitted_quotation_workflow_state == "Technical Opened" %}
-				<span class="badge bg-info">Technical Opened</span>
-				{% elif rfq.submitted_quotation_workflow_state == "Commercial Opened" %}
-				<span class="badge bg-warning">Commercial Opened</span>
-				{% else %}
-				<span class="badge bg-primary">Submitted</span>
-				{% endif %}
+			<span class="badge bg-primary">Submitted</span>
 			{% elif rfq.quote_status == "Pending" %}
 			<span class="badge bg-warning">Pending</span>
 			{% else %}
@@ -44,7 +36,7 @@
 				{% if rfq.submitted_quotation_name %}
 				<div style="margin-top: 0.25rem;">
 					<a href="{{ rfq.submitted_quotation_url }}" style="color: var(--primary-color); text-decoration: none; font-size: 0.85rem;">
-						/ {{ rfq.submitted_quotation_name }}
+						View Quotation: {{ rfq.submitted_quotation_name }}
 					</a>
 				</div>
 				{% endif %}
