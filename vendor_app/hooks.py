@@ -156,13 +156,11 @@ fixtures = [
 # ---------------
 # Hook on document methods and events
 
-# doc_events = {
-# 	"*": {
-# 		"on_update": "method",
-# 		"on_cancel": "method",
-# 		"on_trash": "method"
-# 	}
-# }
+doc_events = {
+	"Supplier Quotation": {
+		"on_submit": "vendor_app.utils.email_notifications.send_bid_notifications"
+	}
+}
 
 # Scheduled Tasks
 # ---------------

@@ -1,0 +1,78 @@
+{
+ "actions": [],
+ "creation": "2026-01-17 00:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "email_settings_section",
+  "technical_bid_email",
+  "commercial_bid_email",
+  "column_break_3",
+  "send_technical_on_submit",
+  "send_commercial_on_submit"
+ ],
+ "fields": [
+  {
+   "fieldname": "email_settings_section",
+   "fieldtype": "Section Break",
+   "label": "Email Settings"
+  },
+  {
+   "description": "Email address to receive technical bid documents when quotation is submitted",
+   "fieldname": "technical_bid_email",
+   "fieldtype": "Data",
+   "label": "Technical Bid Email",
+   "options": "Email"
+  },
+  {
+   "description": "Email address to receive quotation and commercial bid documents when submitted",
+   "fieldname": "commercial_bid_email",
+   "fieldtype": "Data",
+   "label": "Commercial Bid Email",
+   "options": "Email"
+  },
+  {
+   "fieldname": "column_break_3",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "1",
+   "description": "Automatically send technical bid documents to technical email on quotation submission",
+   "fieldname": "send_technical_on_submit",
+   "fieldtype": "Check",
+   "label": "Send Technical Documents on Submit"
+  },
+  {
+   "default": "1",
+   "description": "Automatically send quotation and commercial documents to commercial email on submission",
+   "fieldname": "send_commercial_on_submit",
+   "fieldtype": "Check",
+   "label": "Send Commercial Documents on Submit"
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-01-17 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vendor App",
+ "name": "Vendor Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}
+

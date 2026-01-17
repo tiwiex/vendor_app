@@ -578,10 +578,31 @@
 		}, 5000);
 	}
 
+	let isSubmitting = false; // Prevent double submission
+
 	async function submitQuotation() {
 		try {
+			// Prevent double submission
+			if (isSubmitting) {
+				console.log('Already submitting, ignoring duplicate call');
+				return;
+			}
+			isSubmitting = true;
+			
+			// Disable the submit button
+			const submitBtn = document.getElementById('make-quotation-btn');
+			if (submitBtn) {
+				submitBtn.disabled = true;
+				submitBtn.textContent = 'Submitting...';
+			}
+			
 			const uploadsReady = await waitForUploadsComplete();
 			if (!uploadsReady) {
+				isSubmitting = false;
+				if (submitBtn) {
+					submitBtn.disabled = false;
+					submitBtn.textContent = 'Make Quotation';
+				}
 				showAlert('Please wait for all files to finish uploading before submitting.', 'warning');
 				return;
 			}
@@ -680,6 +701,12 @@
 			}
 		} catch (error) {
 			document.getElementById('loading-overlay').style.display = 'none';
+			isSubmitting = false;
+			const submitBtn = document.getElementById('make-quotation-btn');
+			if (submitBtn) {
+				submitBtn.disabled = false;
+				submitBtn.textContent = 'Make Quotation';
+			}
 			console.error('Submission error:', error);
 			showAlert(error.message || 'Error submitting quotation. Please try again.', 'danger');
 		}
