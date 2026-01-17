@@ -13,12 +13,20 @@
 	<div style="color: var(--text-secondary); font-size: 0.9rem;">{{ doc.company or "" }}</div>
 	<div style="display: flex; align-items: center; gap: 1rem;">
 		<span style="color: var(--text-secondary); font-size: 0.9rem;">{{ doc.get_formatted("transaction_date") }}</span>
-		{% if doc.docstatus == 1 %}
-		<span class="badge bg-primary">Submitted</span>
-		{% elif doc.docstatus == 0 %}
+		{% if doc.workflow_state == "Draft" %}
 		<span class="badge bg-secondary">Draft</span>
-		{% else %}
+		{% elif doc.workflow_state == "Sealed" %}
+		<span class="badge bg-success">Sealed</span>
+		{% elif doc.workflow_state == "Technical Opened" %}
+		<span class="badge bg-info">Technical Opened</span>
+		{% elif doc.workflow_state == "Commercial Opened" %}
+		<span class="badge bg-warning">Commercial Opened</span>
+		{% elif doc.docstatus == 2 %}
 		<span class="badge bg-danger">Cancelled</span>
+		{% elif doc.docstatus == 1 %}
+		<span class="badge bg-primary">Submitted</span>
+		{% else %}
+		<span class="badge bg-secondary">Draft</span>
 		{% endif %}
 	</div>
 </div>

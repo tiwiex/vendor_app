@@ -205,7 +205,8 @@ def get_existing_quotations(supplier, rfq_name):
 			sq.transaction_date,
 			sq.grand_total,
 			sq.currency,
-			sq.docstatus
+			sq.docstatus,
+			sq.workflow_state
 		FROM
 			`tabSupplier Quotation Item` sqi,
 			`tabSupplier Quotation` sq
@@ -227,6 +228,7 @@ def get_existing_quotations(supplier, rfq_name):
 		)
 		q.is_submitted = q.docstatus == 1
 		q.is_draft = q.docstatus == 0
+		q.display_status = q.workflow_state if q.workflow_state else ("Draft" if q.docstatus == 0 else "Submitted")
 	
 	return quotations
 

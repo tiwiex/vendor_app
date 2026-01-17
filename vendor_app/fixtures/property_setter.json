@@ -1,0 +1,13 @@
+[
+ {
+  "doctype": "Property Setter",
+  "doctype_or_field": "DocField",
+  "doc_type": "Supplier Quotation",
+  "field_name": "valid_till",
+  "property": "reqd",
+  "property_type": "Check",
+  "value": "1",
+  "name": "Supplier Quotation-valid_till-reqd"
+ }
+]
+

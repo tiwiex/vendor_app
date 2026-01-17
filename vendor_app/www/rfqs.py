@@ -77,7 +77,8 @@ def get_rfqs_for_supplier(supplier):
 		# Get submitted quotation for this RFQ if exists
 		submitted_quotation = frappe.db.sql("""
 			SELECT DISTINCT
-				sq.name
+				sq.name,
+				sq.workflow_state
 			FROM
 				`tabSupplier Quotation Item` sqi,
 				`tabSupplier Quotation` sq
@@ -94,9 +95,11 @@ def get_rfqs_for_supplier(supplier):
 		if submitted_quotation:
 			rfq.submitted_quotation_name = submitted_quotation[0].name
 			rfq.submitted_quotation_url = "/supplier_quotation_detail?name=" + quote(submitted_quotation[0].name, safe='')
+			rfq.submitted_quotation_workflow_state = submitted_quotation[0].workflow_state
 		else:
 			rfq.submitted_quotation_name = None
 			rfq.submitted_quotation_url = None
+			rfq.submitted_quotation_workflow_state = None
 	
 	return rfqs
 

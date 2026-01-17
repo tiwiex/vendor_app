@@ -20,12 +20,18 @@
 			</div>
 		</div>
 		<div style="text-align: right;">
-			{% if quotation.is_submitted %}
-			<span class="badge bg-primary">Submitted</span>
-			{% elif quotation.is_draft %}
+			{% if quotation.display_status == "Draft" %}
 			<span class="badge bg-secondary">Draft</span>
+			{% elif quotation.display_status == "Sealed" %}
+			<span class="badge bg-success">Sealed</span>
+			{% elif quotation.display_status == "Technical Opened" %}
+			<span class="badge bg-info">Technical Opened</span>
+			{% elif quotation.display_status == "Commercial Opened" %}
+			<span class="badge bg-warning">Commercial Opened</span>
+			{% elif quotation.is_submitted %}
+			<span class="badge bg-primary">Submitted</span>
 			{% else %}
-			<span class="badge bg-secondary">{{ quotation.status }}</span>
+			<span class="badge bg-secondary">{{ quotation.display_status }}</span>
 			{% endif %}
 			<div style="margin-top: 0.5rem;">
 				{% if quotation.first_item_name %}

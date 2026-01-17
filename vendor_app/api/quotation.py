@@ -35,6 +35,22 @@ def create_and_submit_quotation(quotation_data):
 			"Buying Settings", None, "buying_price_list"
 		)
 		
+		# Get valid_till date from RFQ schedule_date if not provided
+		valid_till = quotation_data.get("valid_till")
+		if not valid_till and quotation_data.get("rfq_name"):
+			# Fetch schedule_date from RFQ
+			rfq_schedule_date = frappe.db.get_value(
+				"Request for Quotation",
+				quotation_data.get("rfq_name"),
+				"schedule_date"
+			)
+			if rfq_schedule_date:
+				valid_till = rfq_schedule_date
+		
+		# Fallback to today if still not set
+		if not valid_till:
+			valid_till = nowdate()
+		
 		# Create Supplier Quotation document
 		sq_doc = frappe.get_doc({
 			"doctype": "Supplier Quotation",
@@ -43,6 +59,7 @@ def create_and_submit_quotation(quotation_data):
 			"currency": currency,
 			"buying_price_list": buying_price_list,
 			"transaction_date": nowdate(),
+			"valid_till": valid_till,
 			"terms": quotation_data.get("terms", ""),
 		})
 		

@@ -64,6 +64,14 @@ fixtures = [
 			["dt", "=", "Supplier Quotation"],
 			["fieldname", "in", ["vendor_portal_docs_section", "technical_bid_docs", "commercial_bid_docs"]],
 		],
+	},
+	{
+		"doctype": "Property Setter",
+		"filters": [
+			["doc_type", "=", "Supplier Quotation"],
+			["field_name", "=", "valid_till"],
+			["property", "=", "reqd"]
+		]
 	}
 ]
 
@@ -79,7 +87,7 @@ fixtures = [
 
 # include js in doctype views
 # doctype_js = {"doctype" : "public/js/doctype.js"}
-# doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
+doctype_list_js = {"Supplier Quotation" : "public/js/supplier_quotation_list.js"}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
 # doctype_calendar_js = {"doctype" : "public/js/doctype_calendar.js"}
 

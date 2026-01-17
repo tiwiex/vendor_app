@@ -22,10 +22,18 @@
 		<div style="text-align: right;">
 			{% if rfq.is_expired %}
 			<span class="badge bg-danger">Expired</span>
+			{% elif rfq.quote_status == "Received" %}
+				{% if rfq.submitted_quotation_workflow_state == "Sealed" %}
+				<span class="badge bg-success">Sealed</span>
+				{% elif rfq.submitted_quotation_workflow_state == "Technical Opened" %}
+				<span class="badge bg-info">Technical Opened</span>
+				{% elif rfq.submitted_quotation_workflow_state == "Commercial Opened" %}
+				<span class="badge bg-warning">Commercial Opened</span>
+				{% else %}
+				<span class="badge bg-primary">Submitted</span>
+				{% endif %}
 			{% elif rfq.quote_status == "Pending" %}
 			<span class="badge bg-warning">Pending</span>
-			{% elif rfq.quote_status == "Received" %}
-			<span class="badge bg-primary">Submitted</span>
 			{% else %}
 			<span class="badge bg-secondary">{{ rfq.status }}</span>
 			{% endif %}

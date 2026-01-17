@@ -41,7 +41,8 @@ def get_supplier_quotations_for_supplier(supplier):
 			grand_total,
 			currency,
 			company,
-			docstatus
+			docstatus,
+			workflow_state
 		FROM 
 			`tabSupplier Quotation`
 		WHERE 
@@ -62,6 +63,8 @@ def get_supplier_quotations_for_supplier(supplier):
 		)
 		q.is_submitted = q.docstatus == 1
 		q.is_draft = q.docstatus == 0
+		# Use workflow_state if available, otherwise use docstatus
+		q.display_status = q.workflow_state if q.workflow_state else ("Draft" if q.docstatus == 0 else "Submitted")
 		# Get first item name for display
 		first_item = frappe.get_all("Supplier Quotation Item",
 			filters={"parent": q.name},
