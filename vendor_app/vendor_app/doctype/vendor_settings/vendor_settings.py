@@ -9,3 +9,4 @@ class VendorSettings(Document):
 	pass
 
 
+

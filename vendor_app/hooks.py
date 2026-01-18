@@ -66,6 +66,13 @@ fixtures = [
 		],
 	},
 	{
+		"dt": "Custom Field",
+		"filters": [
+			["dt", "=", "Request for Quotation"],
+			["fieldname", "=", "currency"],
+		],
+	},
+	{
 		"doctype": "Property Setter",
 		"filters": [
 			["doc_type", "=", "Supplier Quotation"],
@@ -87,6 +94,9 @@ fixtures = [
 
 # include js in doctype views
 # doctype_js = {"doctype" : "public/js/doctype.js"}
+doctype_js = {
+	"Request for Quotation": "public/js/request_for_quotation.js"
+}
 doctype_list_js = {"Supplier Quotation" : "public/js/supplier_quotation_list.js"}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
 # doctype_calendar_js = {"doctype" : "public/js/doctype_calendar.js"}

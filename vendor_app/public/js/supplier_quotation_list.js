@@ -27,3 +27,4 @@ frappe.listview_settings['Supplier Quotation'] = {
 	}
 };
 
+

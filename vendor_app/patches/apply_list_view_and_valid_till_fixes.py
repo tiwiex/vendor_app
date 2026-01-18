@@ -36,3 +36,4 @@ def execute():
 	print("✓ List view customization is applied via client script (supplier_quotation_list.js)")
 	print("\nNote: Clear cache and refresh browser to see list view changes")
 
+

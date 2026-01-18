@@ -37,29 +37,47 @@ def get_context(context):
 	supplier_doc = frappe.get_doc("Supplier", supplier)
 	
 	# Get currency information
-	# Check if RFQ has a currency specified, otherwise use supplier or company default
+	# RFQ currency takes precedence - if set, it's mandatory for all quotations
 	rfq_currency = rfq_doc.get("currency") or None
-	currency = rfq_currency or supplier_doc.default_currency or frappe.get_cached_value(
-		"Company", rfq_doc.company, "default_currency"
-	)
+	
+	if rfq_currency:
+		# RFQ has a specified currency - use it exclusively
+		currency = rfq_currency
+		currency_is_fixed = True  # Currency cannot be changed by supplier
+	else:
+		# Fallback to supplier or company default if RFQ currency not set
+		currency = supplier_doc.default_currency or frappe.get_cached_value(
+			"Company", rfq_doc.company, "default_currency"
+		)
+		currency_is_fixed = False  # Supplier can choose currency
+	
 	currency_symbol = frappe.db.get_value("Currency", currency, "symbol", cache=True) or currency
 	number_format = frappe.db.get_value("Currency", currency, "number_format", cache=True) or "#,###.##"
 	
-	# Get list of enabled currencies for dropdown
-	enabled_currencies = frappe.get_all("Currency",
-		filters={"enabled": 1},
-		fields=["name", "currency_name", "symbol"],
-		order_by="name"
-	)
-	
-	# Format currencies for dropdown (name: symbol format)
+	# Get list of enabled currencies for dropdown (only if currency is not fixed)
 	currency_options = []
-	for curr in enabled_currencies:
-		display_name = f"{curr.name} ({curr.symbol or curr.name})"
+	if not currency_is_fixed:
+		enabled_currencies = frappe.get_all("Currency",
+			filters={"enabled": 1},
+			fields=["name", "currency_name", "symbol"],
+			order_by="name"
+		)
+		
+		# Format currencies for dropdown (name: symbol format)
+		for curr in enabled_currencies:
+			display_name = f"{curr.name} ({curr.symbol or curr.name})"
+			currency_options.append({
+				"value": curr.name,
+				"label": display_name,
+				"symbol": curr.symbol or curr.name
+			})
+	else:
+		# Only include the RFQ currency in options
+		rfq_curr_symbol = frappe.db.get_value("Currency", currency, "symbol", cache=True) or currency
 		currency_options.append({
-			"value": curr.name,
-			"label": display_name,
-			"symbol": curr.symbol or curr.name
+			"value": currency,
+			"label": f"{currency} ({rfq_curr_symbol})",
+			"symbol": rfq_curr_symbol
 		})
 	
 	# Get existing quotations for this RFQ
@@ -168,6 +186,7 @@ def get_context(context):
 	context.supplier = supplier
 	context.currency = currency
 	context.currency_symbol = currency_symbol
+	context.currency_is_fixed = currency_is_fixed  # Flag to indicate if currency can be changed
 	context.number_format = number_format
 	context.buying_price_list = supplier_doc.default_price_list or ""
 	context.currency_options = currency_options

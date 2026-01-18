@@ -38,3 +38,4 @@ echo "- Navigate to Supplier Quotation list view"
 echo "- You should now see 'Sealed' instead of 'Submitted'"
 echo ""
 
+

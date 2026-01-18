@@ -253,24 +253,38 @@
 				value='{{ {"name": item.name, "parent": item.parent, "item_code": item.item_code, "item_name": item.item_name, "description": item.description or "", "uom": item.uom or "", "conversion_factor": item.conversion_factor or 1, "warehouse": item.warehouse or "", "material_request": item.material_request or "", "material_request_item": item.material_request_item or ""} | tojson }}'>
 		</div>
 		{% endfor %}
-		
-		<!-- Currency Selection -->
-		<div style="margin-top: 2rem;">
-			<label for="quotation_currency" class="form-label">Currency:</label>
-			<select 
-				class="form-control" 
-				id="quotation_currency" 
-				{% if not has_submitted_quotation %}required{% else %}disabled{% endif %}
-				style="max-width: 300px; {% if has_submitted_quotation %}background-color: #e9ecef; cursor: not-allowed;{% endif %}"
-			>
-				{% for curr in currency_options %}
-				<option value="{{ curr.value }}" data-symbol="{{ curr.symbol }}" {% if has_submitted_quotation and submitted_quotation %}{% if curr.value == submitted_quotation.currency %}selected{% endif %}{% elif curr.value == currency %}selected{% endif %}>
-					{{ curr.label }}
-				</option>
-				{% endfor %}
-			</select>
+	
+	<!-- Currency Selection -->
+	<div style="margin-top: 2rem;">
+		<label for="quotation_currency" class="form-label">Currency:</label>
+		{% if currency_is_fixed %}
+		<!-- Currency is fixed by RFQ -->
+		<div style="padding: 0.75rem; background-color: #e7f3ff; border: 1px solid #b8daff; border-radius: 3px; max-width: 400px;">
+			<i class="fas fa-lock" style="margin-right: 0.5rem; color: #004085;"></i>
+			<strong style="font-size: 1.1rem;">{{ currency }}</strong>
+			<span style="color: #004085; margin-left: 0.5rem;">({{ currency_symbol }})</span>
+			<div style="font-size: 0.85rem; color: #004085; margin-top: 0.25rem;">
+				Currency is set by the RFQ and cannot be changed
+			</div>
 		</div>
-		
+		<input type="hidden" id="quotation_currency" value="{{ currency }}">
+		{% else %}
+		<!-- Currency can be selected -->
+		<select 
+			class="form-control" 
+			id="quotation_currency" 
+			{% if not has_submitted_quotation %}required{% else %}disabled{% endif %}
+			style="max-width: 300px; {% if has_submitted_quotation %}background-color: #e9ecef; cursor: not-allowed;{% endif %}"
+		>
+			{% for curr in currency_options %}
+			<option value="{{ curr.value }}" data-symbol="{{ curr.symbol }}" {% if has_submitted_quotation and submitted_quotation %}{% if curr.value == submitted_quotation.currency %}selected{% endif %}{% elif curr.value == currency %}selected{% endif %}>
+				{{ curr.label }}
+			</option>
+			{% endfor %}
+		</select>
+		{% endif %}
+	</div>
+	
 		<!-- Grand Total -->
 		<div style="text-align: right; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border-color);">
 			<span style="font-weight: 600; margin-right: 1rem;">Grand Total</span>
@@ -481,21 +495,37 @@
 		amountInput.value = formatNumber(amount);
 	}
 
-	function calculateGrandTotal() {
-		let grandTotal = 0;
-		
-		document.querySelectorAll('.rfq-amount').forEach(input => {
-			const amount = parseFloat(input.value.replace(/,/g, '')) || 0;
-			grandTotal += amount;
-		});
-		
-		// Get current currency symbol from dropdown
-		const currencySelect = document.getElementById('quotation_currency');
-		const currencySymbol = currencySelect ? currencySelect.options[currencySelect.selectedIndex].getAttribute('data-symbol') : rfqData.currency_symbol;
-		
-		document.getElementById('currency-symbol').textContent = currencySymbol;
-		document.getElementById('grand-total-amount').textContent = formatNumber(grandTotal);
+function calculateGrandTotal() {
+	let grandTotal = 0;
+	
+	document.querySelectorAll('.rfq-amount').forEach(input => {
+		const amount = parseFloat(input.value.replace(/,/g, '')) || 0;
+		grandTotal += amount;
+	});
+	
+	// Get current currency symbol from dropdown
+	const currencySelect = document.getElementById('quotation_currency');
+	let currencySymbol = '';
+	
+	if (currencySelect && currencySelect.selectedIndex >= 0 && currencySelect.options[currencySelect.selectedIndex]) {
+		currencySymbol = currencySelect.options[currencySelect.selectedIndex].getAttribute('data-symbol') || '';
 	}
+	
+	// Fallback to rfqData currency symbol if available
+	if (!currencySymbol && rfqData && rfqData.currency_symbol) {
+		currencySymbol = rfqData.currency_symbol;
+	}
+	
+	const currencyElement = document.getElementById('currency-symbol');
+	const grandTotalElement = document.getElementById('grand-total-amount');
+	
+	if (currencyElement) {
+		currencyElement.textContent = currencySymbol;
+	}
+	if (grandTotalElement) {
+		grandTotalElement.textContent = formatNumber(grandTotal);
+	}
+}
 
 	function formatNumber(num) {
 		return new Intl.NumberFormat('en-US', {
