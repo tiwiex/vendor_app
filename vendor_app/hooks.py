@@ -41,12 +41,6 @@ fixtures = [
 		]
 	},
 	{
-		"doctype": "Role",
-		"filters": [
-			["name", "=", "Bid Opening Committee"]
-		]
-	},
-	{
 		"doctype": "Workflow State",
 		"filters": [
 			["name", "in", ["Sealed", "Technical Opened", "Commercial Opened"]]
@@ -80,6 +74,7 @@ fixtures = [
 			["property", "=", "reqd"]
 		]
 	}
+
 ]
 
 # include custom scss in every website theme (without file extension ".scss")
@@ -301,4 +296,3 @@ doc_events = {
 # default_log_clearing_doctypes = {
 # 	"Logging DocType Name": 30  # days to retain logs
 # }
-
