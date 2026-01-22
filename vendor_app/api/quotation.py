@@ -149,6 +149,12 @@ def create_draft_quotation(quotation_data):
 		if isinstance(quotation_data, str):
 			quotation_data = json.loads(quotation_data)
 		
+		# Debug logging to trace document submission
+		frappe.log_error(
+			f"Tech Docs: {len(quotation_data.get('technical_bid_docs', []))}, Comm Docs: {len(quotation_data.get('commercial_bid_docs', []))}", 
+			"Quotation Submission Debug"
+		)
+		
 		# Validate user has supplier access
 		customers, suppliers = get_customers_suppliers("Request for Quotation Supplier", frappe.session.user)
 		if not suppliers or quotation_data.get("supplier") not in suppliers:

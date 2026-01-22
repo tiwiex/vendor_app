@@ -14,6 +14,8 @@ function handle_sealed_bid_visibility(frm) {
 	let show_technical = true;
 	let show_commercial = true;
 	
+	console.log('Vendor App: Handling visibility for state:', state);
+
 	// Define visibility based on state
 	if (state === 'Sealed') {
 		show_technical = false;
@@ -28,6 +30,8 @@ function handle_sealed_bid_visibility(frm) {
 		show_commercial = true;
 	}
 	
+	console.log('Vendor App: Show Technical:', show_technical, 'Show Commercial:', show_commercial);
+
 	// Toggle Technical Documents
 	frm.toggle_display('technical_bid_docs', show_technical);
 	

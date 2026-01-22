@@ -43,5 +43,34 @@
   "label": "Workflow State",
   "name": "Request for Quotation-workflow_state",
   "read_only": 1
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Supplier Quotation",
+  "fieldname": "vendor_portal_docs_section",
+  "fieldtype": "Section Break",
+  "insert_after": "terms",
+  "label": "Bid Documents",
+  "name": "Supplier Quotation-vendor_portal_docs_section"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Supplier Quotation",
+  "fieldname": "technical_bid_docs",
+  "fieldtype": "Table",
+  "insert_after": "vendor_portal_docs_section",
+  "label": "Technical Bid Documents",
+  "name": "Supplier Quotation-technical_bid_docs",
+  "options": "Vendor Supplier Quotation Technical Bid"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Supplier Quotation",
+  "fieldname": "commercial_bid_docs",
+  "fieldtype": "Table",
+  "insert_after": "technical_bid_docs",
+  "label": "Commercial Bid Documents",
+  "name": "Supplier Quotation-commercial_bid_docs",
+  "options": "Vendor Supplier Quotation Commercial Bid"
  }
 ]

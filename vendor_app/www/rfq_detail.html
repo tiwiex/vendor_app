@@ -10,16 +10,16 @@
 		.filepond--drop-label {
 			color: #555;
 			font-size: 1.1em;
-			background-color: #f8f9fa;
-			min-height: 150px;
-			display: flex;
-			align-items: center;
-			justify-content: center;
+			background-color: #fff;
 		}
 		.filepond--panel-root {
-			background-color: #f8f9fa;
-			border: 2px dashed #dee2e6;
-			border-radius: 6px;
+			background-color: #fff;
+			border: 2px dashed #ced4da;
+			border-radius: 0.5rem;
+		}
+		.filepond--root {
+			min-height: 120px;
+			margin-bottom: 1rem;
 		}
 		.filepond--root {
 			margin-bottom: 0.5rem;
@@ -324,27 +324,32 @@
 		</div>
 		
 		<!-- Document Uploads -->
-		<div class="card mt-4">
-			<div class="card-header bg-light">
-				<h5 class="mb-0"><i class="fas fa-paperclip me-2"></i>Bid Attachments</h5>
+		<div class="card mt-4 shadow-sm border-0">
+			<div class="card-header bg-white border-bottom pt-4 px-4">
+				<h5 class="mb-0 text-primary"><i class="fas fa-paperclip me-2"></i>Bid Attachments</h5>
+				<p class="text-muted small mt-1 mb-0">Please upload your technical and commercial documents in the respective sections below. Files in green are ready for submission.</p>
 			</div>
-			<div class="card-body">
-				<div class="row">
-					<div class="col-md-6 mb-3 mb-md-0">
-						<h6 class="text-primary mb-3">Technical Bid</h6>
-						<p class="text-muted small">Upload technical specifications, drawings, and compliance documents here.</p>
+			<div class="card-body px-4 pb-4 bg-light">
+				<div class="row g-4">
+					<div class="col-md-6">
+						<div class="p-3 bg-white rounded-3 border h-100">
+							<h6 class="fw-bold mb-3 text-dark border-bottom pb-2">1. Technical Bid</h6>
+							<p class="text-muted small mb-3">Upload technical specifications, drawings, and compliance documents.</p>
+							<div id="technical-docs-list" class="mb-3"></div>
 						{% if not has_submitted_quotation %}
 						<input type="file" id="technical_bid_docs" class="form-control" multiple>
 						{% endif %}
-						<div id="technical-docs-list" style="margin-top: 1rem;"></div>
+						</div>
 					</div>
 					<div class="col-md-6">
-						<h6 class="text-warning mb-3">Commercial Bid</h6>
-						<p class="text-muted small">Upload pricing schedules and commercial terms here.</p>
+						<div class="p-3 bg-white rounded-3 border h-100">
+							<h6 class="fw-bold mb-3 text-dark border-bottom pb-2">2. Commercial Bid</h6>
+							<p class="text-muted small mb-3">Upload pricing schedules and commercial terms.</p>
+							<div id="commercial-docs-list" class="mb-3"></div>
 						{% if not has_submitted_quotation %}
 						<input type="file" id="commercial_bid_docs" class="form-control" multiple>
 						{% endif %}
-						<div id="commercial-docs-list" style="margin-top: 1rem;"></div>
+						</div>
 					</div>
 				</div>
 			</div>
