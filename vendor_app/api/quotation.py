@@ -499,3 +499,40 @@ def get_quotations_for_supplier():
 	except Exception as e:
 		frappe.log_error(frappe.get_traceback(), "Get Quotations Error")
 		return []
+
+@frappe.whitelist()
+def unseal_rfq(rfq_name):
+	"""
+	Allow a user with the 'Bid Unsealer' role to unseal an RFQ.
+	This records the user who unsealed the RFQ in a child table.
+	"""
+	if "Vendor Bid Unsealer" not in frappe.get_roles():
+		frappe.throw(_("You don't have permission to unseal RFQs"), frappe.PermissionError)
+
+	rfq = frappe.get_doc("Request for Quotation", rfq_name)
+	user = frappe.session.user
+
+	# Check if the user has already unsealed this RFQ
+	for unsealer in rfq.get("unsealed_by", []):
+		if unsealer.unsealed_by == user:
+			return {"message": _("You have already unsealed this RFQ.")}
+
+	# Add the user to the 'unsealed_by' child table
+	rfq.append("unsealed_by", {
+		"unsealed_by": user,
+		"unsealed_on": frappe.utils.now_datetime()
+	})
+
+	# Update unseal count and status
+	rfq.unseal_count = len(rfq.get("unsealed_by"))
+	if rfq.unseal_count >= rfq.total_unsealers:
+		rfq.unsealed = 1
+	
+	rfq.save(ignore_permissions=True)
+	frappe.db.commit()
+
+	msg = _("RFQ {0} has been unsealed by you.").format(rfq.name)
+	if rfq.unsealed:
+		msg += " " + _("The RFQ is now fully unsealed.")
+
+	return {"message": msg}

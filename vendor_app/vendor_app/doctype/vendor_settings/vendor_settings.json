@@ -10,7 +10,9 @@
   "commercial_bid_email",
   "column_break_3",
   "send_technical_on_submit",
-  "send_commercial_on_submit"
+  "send_commercial_on_submit",
+  "vendor_settings_tab",
+  "number_of_unsealers"
  ],
  "fields": [
   {
@@ -49,6 +51,18 @@
    "fieldname": "send_commercial_on_submit",
    "fieldtype": "Check",
    "label": "Send Commercial Documents on Submit"
+  },
+  {
+   "fieldname": "vendor_settings_tab",
+   "fieldtype": "Tab Break",
+   "label": "Vendor Settings"
+  },
+  {
+   "default": "1",
+   "description": "Default number of unsealers required for RFQs",
+   "fieldname": "number_of_unsealers",
+   "fieldtype": "Int",
+   "label": "Number of Unsealers"
   }
  ],
  "index_web_pages_for_search": 1,
@@ -75,6 +89,3 @@
  "states": [],
  "track_changes": 1
 }
-
-
-

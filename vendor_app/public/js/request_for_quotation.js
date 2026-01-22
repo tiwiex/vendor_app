@@ -1,73 +1,34 @@
-// Client script for Request for Quotation customizations
 frappe.ui.form.on('Request for Quotation', {
-	setup: function(frm) {
-		// Set currency filter to only show enabled currencies
-		frm.set_query("currency", function() {
-			return {
-				filters: {
-					"enabled": 1
-				}
-			};
-		});
-	},
-	
-	onload: function(frm) {
-		// Set default currency from company if not set
-		if (!frm.doc.currency && frm.doc.company) {
-			frappe.db.get_value('Company', frm.doc.company, 'default_currency', function(r) {
-				if (r && r.default_currency) {
-					frm.set_value('currency', r.default_currency);
-					frm.set_value('conversion_rate', 1.0);
-				}
-			});
-		}
-		
-		// Set default conversion_rate if not set
-		if (!frm.doc.conversion_rate) {
-			frm.set_value('conversion_rate', 1.0);
-		}
-	},
-	
-	company: function(frm) {
-		// Update currency when company changes
-		if (frm.doc.company && !frm.doc.currency) {
-			frappe.db.get_value('Company', frm.doc.company, 'default_currency', function(r) {
-				if (r && r.default_currency) {
-					frm.set_value('currency', r.default_currency);
-					frm.set_value('conversion_rate', 1.0);
-				}
-			});
-		}
-	},
-	
-	currency: function(frm) {
-		// When currency changes, set conversion rate to 1.0
-		// For RFQ, we don't need actual conversion rates
-		if (frm.doc.currency && !frm.doc.conversion_rate) {
-			frm.set_value('conversion_rate', 1.0);
-		}
-	},
-	
 	refresh: function(frm) {
-		// Ensure conversion_rate is always set
-		if (frm.doc.currency && !frm.doc.conversion_rate) {
-			frm.set_value('conversion_rate', 1.0);
-		}
-		
-		// Highlight currency field if not set
-		if (!frm.doc.currency && !frm.is_new()) {
-			frappe.msgprint({
-				title: __('Currency Required'),
-				indicator: 'orange',
-				message: __('Please set a currency for this RFQ. All supplier quotations will use this currency.')
-			});
-			frm.scroll_to_field('currency');
-		}
-		
-		// Show info message about currency
-		if (frm.doc.currency && frm.doc.docstatus === 0) {
-			frm.dashboard.add_comment(__('All suppliers will submit quotations in {0}', [frm.doc.currency]), 'blue', true);
+		// Show Unseal button for Vendor Bid Unsealer or System Manager
+		if (!frm.doc.__islocal && (frappe.user.has_role('Vendor Bid Unsealer') || frappe.user.has_role('System Manager'))) {
+			
+			// Only show if not fully unsealed yet
+			if (!frm.doc.unsealed) {
+				
+				// Check if current user has already unsealed
+				let user_already_unsealed = (frm.doc.unsealed_by || []).some(row => row.unsealed_by === frappe.session.user);
+				
+				if (!user_already_unsealed) {
+					frm.add_custom_button(__('Unseal RFQ'), function() {
+						frappe.confirm(__('Are you sure you want to unseal this RFQ? This action will be logged.'), function() {
+							frappe.call({
+								method: 'vendor_app.api.quotation.unseal_rfq',
+								args: {
+									rfq_name: frm.doc.name
+								},
+								freeze: true,
+								callback: function(r) {
+									if (!r.exc) {
+										frappe.msgprint(r.message);
+										frm.reload_doc();
+									}
+								}
+							});
+						});
+					}).addClass('btn-primary');
+				}
+			}
 		}
 	}
 });
-

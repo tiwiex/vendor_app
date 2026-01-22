@@ -1,9 +1,9 @@
 [
   {
     "doctype": "Role",
-    "name": "Bid Opening Committee",
-    "role_name": "Bid Opening Committee",
-    "desk_access": 0,
+    "name": "Vendor Bid Opening Committee",
+    "role_name": "Vendor Bid Opening Committee",
+    "desk_access": 1,
     "report_access": 0,
     "extend_to_sub_roles": 1,
     "allow_setup": 0,
@@ -13,8 +13,8 @@
   },
   {
     "doctype": "Role",
-    "name": "C&P Officer",
-    "role_name": "C&P Officer",
+    "name": "Vendor C&P Officer",
+    "role_name": "Vendor C&P Officer",
     "desk_access": 1,
     "report_access": 1,
     "extend_to_sub_roles": 0,
@@ -25,13 +25,25 @@
   },
   {
     "doctype": "Role",
-    "name": "Evaluator",
-    "role_name": "Evaluator",
+    "name": "Vendor Evaluator",
+    "role_name": "Vendor Evaluator",
     "desk_access": 1,
     "report_access": 1,
     "extend_to_sub_roles": 0,
     "allow_setup": 0,
     "home_page": "List/Supplier Quotation",
+    "restrict_to_domain": null,
+    "is_custom": 1
+  },
+  {
+    "doctype": "Role",
+    "name": "Vendor Bid Unsealer",
+    "role_name": "Vendor Bid Unsealer",
+    "desk_access": 1,
+    "report_access": 1,
+    "extend_to_sub_roles": 0,
+    "allow_setup": 0,
+    "home_page": "List/Request for Quotation",
     "restrict_to_domain": null,
     "is_custom": 1
   }

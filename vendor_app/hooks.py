@@ -64,6 +64,7 @@ fixtures = [
 		"filters": [
 			["dt", "=", "Request for Quotation"],
 			["fieldname", "=", "currency"],
+			["fieldname", "in", ["currency", "total_unsealers"]]
 		],
 	},
 	{
@@ -72,6 +73,12 @@ fixtures = [
 			["doc_type", "=", "Supplier Quotation"],
 			["field_name", "=", "valid_till"],
 			["property", "=", "reqd"]
+		]
+	},
+	{
+		"doctype": "Custom DocPerm",
+		"filters": [
+			["role", "in", ["Vendor Bid Unsealer", "Vendor Bid Opening Committee"]]
 		]
 	}
 
@@ -171,9 +178,9 @@ doctype_list_js = {"Supplier Quotation" : "public/js/supplier_quotation_list.js"
 # -----------
 # Permissions evaluated in scripted ways
 
-# permission_query_conditions = {
-# 	"Event": "frappe.desk.doctype.event.event.get_permission_query_conditions",
-# }
+permission_query_conditions = {
+	"Supplier Quotation": "vendor_app.utils.permissions.get_supplier_quotation_permission_query_conditions",
+}
 #
 # has_permission = {
 # 	"Event": "frappe.desk.doctype.event.event.has_permission",
@@ -197,6 +204,9 @@ doc_events = {
 		"after_submit": "vendor_app.utils.workflow_handlers.auto_seal_bid",
 		"before_save": "vendor_app.utils.workflow_handlers.validate_bid_opening_permissions",
 		"on_update_after_submit": "vendor_app.utils.workflow_handlers.on_workflow_state_change"
+	},
+	"Request for Quotation": {
+		"before_insert": "vendor_app.utils.rfq_handlers.set_default_unsealers"
 	}
 }
 

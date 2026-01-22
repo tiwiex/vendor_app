@@ -1,0 +1,24 @@
+{
+ "name": "Unsealed By",
+ "module": "Vendor App",
+ "owner": "Administrator",
+ "engine": "InnoDB",
+ "is_child": 1,
+ "istable": 1,
+ "doctype": "DocType",
+ "fields": [
+  {
+   "fieldname": "unsealed_by",
+   "fieldtype": "Link",
+   "label": "Unsealed By",
+   "options": "User",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "unsealed_on",
+   "fieldtype": "Datetime",
+   "label": "Unsealed On",
+   "in_list_view": 1
+  }
+ ]
+}
