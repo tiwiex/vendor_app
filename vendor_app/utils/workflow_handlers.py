@@ -116,9 +116,8 @@ def validate_bid_opening_permissions(doc, method=None):
 	# Check if someone is trying to open a sealed bid
 	if previous_state == "Sealed" and current_state in ["Technical Opened", "Commercial Opened"]:
 		# Check if user has Bid Opening Committee role
-		if not ("Bid Opening Committee" in frappe.get_roles() or "System Manager" in frappe.get_roles()):
+		if not ("Vendor Bid Opening Committee" in frappe.get_roles() or "System Manager" in frappe.get_roles()):
 			frappe.throw(
 				_("Only Bid Opening Committee members can open sealed bids"),
 				frappe.PermissionError
 			)
-

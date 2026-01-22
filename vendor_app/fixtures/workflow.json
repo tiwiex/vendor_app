@@ -91,7 +91,7 @@
    {
     "action": "Open Technical Bid",
     "allow_self_approval": 1,
-    "allowed": "Bid Opening Committee",
+    "allowed": "Vendor Bid Opening Committee",
     "condition": null,
     "next_state": "Technical Opened",
     "parent": "Supplier Quotation Sealed Bid",
@@ -104,7 +104,7 @@
    {
     "action": "Open Commercial Bid",
     "allow_self_approval": 1,
-    "allowed": "Bid Opening Committee",
+    "allowed": "Vendor Bid Opening Committee",
     "condition": null,
     "next_state": "Commercial Opened",
     "parent": "Supplier Quotation Sealed Bid",

@@ -5,6 +5,26 @@
 {% block head_include %}
 	{{ super() }}
 	<link href="https://unpkg.com/filepond@4.30.6/dist/filepond.min.css" rel="stylesheet">
+	<style>
+		/* FilePond Customization for better visibility */
+		.filepond--drop-label {
+			color: #555;
+			font-size: 1.1em;
+			background-color: #f8f9fa;
+			min-height: 150px;
+			display: flex;
+			align-items: center;
+			justify-content: center;
+		}
+		.filepond--panel-root {
+			background-color: #f8f9fa;
+			border: 2px dashed #dee2e6;
+			border-radius: 6px;
+		}
+		.filepond--root {
+			margin-bottom: 0.5rem;
+		}
+	</style>
 {% endblock %}
 
 {% block page_header %}
@@ -316,7 +336,7 @@
 						{% if not has_submitted_quotation %}
 						<input type="file" id="technical_bid_docs" class="form-control" multiple>
 						{% endif %}
-						<div id="technical-docs-list" style="margin-top: 0.5rem;"></div>
+						<div id="technical-docs-list" style="margin-top: 1rem;"></div>
 					</div>
 					<div class="col-md-6">
 						<h6 class="text-warning mb-3">Commercial Bid</h6>
@@ -324,7 +344,7 @@
 						{% if not has_submitted_quotation %}
 						<input type="file" id="commercial_bid_docs" class="form-control" multiple>
 						{% endif %}
-						<div id="commercial-docs-list" style="margin-top: 0.5rem;"></div>
+						<div id="commercial-docs-list" style="margin-top: 1rem;"></div>
 					</div>
 				</div>
 			</div>
@@ -567,17 +587,26 @@ function calculateGrandTotal() {
 	function renderDocList(containerId, docs, readOnly, docType) {
 		const container = document.getElementById(containerId);
 		if (!container) return;
+
+		// Filter out new uploads that are currently shown in FilePond to avoid duplication
+		const visibleDocs = docs ? docs.filter(d => !d._is_new_upload) : [];
 		
-		if (!docs || docs.length === 0) {
-			container.innerHTML = '<div style="color: var(--text-secondary); font-size: 0.9rem;">No documents uploaded.</div>';
+		if (visibleDocs.length === 0) {
+			// If we have docs but they are all new (in FilePond), show nothing here
+			if (docs && docs.length > 0) {
+				container.innerHTML = '';
+			} else {
+				container.innerHTML = '<div style="color: var(--text-secondary); font-size: 0.9rem; margin-top: 0.5rem;">No previously uploaded documents.</div>';
+			}
 			return;
 		}
 		
-		container.innerHTML = docs.map((doc, idx) => {
+		container.innerHTML = visibleDocs.map((doc) => {
+			const originalIdx = docs.indexOf(doc);
 			const url = typeof doc === 'string' ? doc : doc.url;
 			const name = typeof doc === 'string' ? getFileNameFromUrl(doc) : doc.name;
 			const size = typeof doc === 'string' ? '' : ` (${doc.size})`;
-			const removeBtn = readOnly ? '' : `<button type="button" class="btn btn-sm btn-outline-danger ms-2" onclick="removeDoc('${docType}', ${idx})">Remove</button>`;
+			const removeBtn = readOnly ? '' : `<button type="button" class="btn btn-sm btn-outline-danger ms-2" onclick="removeDoc('${docType}', ${originalIdx})">Remove</button>`;
 			return `
 				<div style="display: flex; align-items: center; margin-bottom: 0.5rem;">
 					<a href="${url}" target="_blank" rel="noopener">${name}${size}</a>
@@ -600,6 +629,7 @@ function calculateGrandTotal() {
 			credits: false,
 			allowMultiple: true,
 			name: 'file',
+			labelIdle: 'Drag & Drop your files or <span class="filepond--label-action">Browse</span>',
 			server: {
 				process: {
 					url: '/api/method/vendor_app.api.file.upload_bid_file',
@@ -636,7 +666,8 @@ function calculateGrandTotal() {
 				const docMeta = {
 					name: file.filename,
 					url: file.serverId,
-					size: formatFileSize(file.fileSize)
+					size: formatFileSize(file.fileSize),
+					_is_new_upload: true // Tag as new to prevent duplicate display
 				};
 				technicalBidDocs.push(docMeta);
 				renderDocList('technical-docs-list', technicalBidDocs, false, 'technical');
@@ -657,7 +688,8 @@ function calculateGrandTotal() {
 				const docMeta = {
 					name: file.filename,
 					url: file.serverId,
-					size: formatFileSize(file.fileSize)
+					size: formatFileSize(file.fileSize),
+					_is_new_upload: true // Tag as new to prevent duplicate display
 				};
 				commercialBidDocs.push(docMeta);
 				renderDocList('commercial-docs-list', commercialBidDocs, false, 'commercial');
