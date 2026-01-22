@@ -1,6 +1,14 @@
 frappe.ui.form.on('Supplier Quotation', {
 	refresh: function(frm) {
 		handle_sealed_bid_visibility(frm);
+
+		// Add link to RFQ for easy reference
+		const rfq_item = (frm.doc.items || []).find(item => item.request_for_quotation);
+		if (rfq_item && rfq_item.request_for_quotation) {
+			frm.add_custom_button(__('View RFQ'), function() {
+				frappe.set_route('Form', 'Request for Quotation', rfq_item.request_for_quotation);
+			}, __('Request for Quotation'));
+		}
 	}
 });
 

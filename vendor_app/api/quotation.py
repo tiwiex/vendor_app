@@ -595,3 +595,45 @@ def unseal_rfq(rfq_name):
 		msg += "<br>" + _("The RFQ is now fully unsealed and quotations are opened.")
 
 	return {"message": msg}
+
+@frappe.whitelist()
+def open_commercial_bid(rfq_name):
+	"""
+	Transition the RFQ and linked quotations from Technical Opened to Commercial Opened.
+	"""
+	# Check permissions (Committee or System Manager)
+	if "Vendor Bid Opening Committee" not in frappe.get_roles() and "System Manager" not in frappe.get_roles():
+		frappe.throw(_("Only the Bid Opening Committee can open commercial bids"), frappe.PermissionError)
+
+	# Update RFQ state
+	frappe.db.set_value("Request for Quotation", rfq_name, "workflow_state", "Commercial Opened")
+
+	user = frappe.session.user
+
+	# Update linked Supplier Quotations to 'Commercial Opened'
+	linked_quotations = frappe.db.sql("""
+		SELECT DISTINCT sq.name
+		FROM `tabSupplier Quotation` sq
+		JOIN `tabSupplier Quotation Item` sqi ON sq.name = sqi.parent
+		WHERE sqi.request_for_quotation = %s
+		AND sq.docstatus = 1
+		AND sq.workflow_state = 'Technical Opened'
+	""", (rfq_name,), as_dict=1)
+
+	for qt in linked_quotations:
+		frappe.db.set_value("Supplier Quotation", qt.name, "workflow_state", "Commercial Opened")
+		
+		# Log the action
+		frappe.get_doc({
+			"doctype": "Comment",
+			"comment_type": "Info",
+			"reference_doctype": "Supplier Quotation",
+			"reference_name": qt.name,
+			"content": _("Workflow state changed to Commercial Opened."),
+			"comment_email": user,
+			"comment_by": user
+		}).insert(ignore_permissions=True)
+	
+	frappe.db.commit()
+	
+	return {"message": _("Commercial Bids have been opened successfully.")}

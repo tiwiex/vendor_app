@@ -54,6 +54,25 @@ frappe.ui.form.on('Request for Quotation', {
 							});
 						});
 					}).addClass('btn-primary');
+			} else if (frm.doc.workflow_state === 'Technical Opened') {
+				// Show Commercial Bid Opening button
+				frm.add_custom_button(__('Commercial Bid Opening'), function() {
+					frappe.confirm(__('Are you sure you want to open the Commercial Bids? This will make pricing visible to evaluators.'), function() {
+						frappe.call({
+							method: 'vendor_app.api.quotation.open_commercial_bid',
+							args: {
+								rfq_name: frm.doc.name
+							},
+							freeze: true,
+							callback: function(r) {
+								if (!r.exc) {
+									frappe.msgprint(r.message);
+									frm.reload_doc();
+								}
+							}
+						});
+					});
+				}).addClass('btn-primary');
 			}
 		}
 	}
