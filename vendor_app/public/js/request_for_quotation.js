@@ -1,15 +1,30 @@
 frappe.ui.form.on('Request for Quotation', {
 	refresh: function(frm) {
+		// Status Indicator
+		if (frm.doc.unsealed) {
+			frm.dashboard.add_indicator(__('Unsealed'), 'green');
+		} else if (frm.doc.unseal_count > 0) {
+			let msg = __('Partially Unsealed ({0}/{1})', [frm.doc.unseal_count, frm.doc.total_unsealers || 1]);
+			frm.dashboard.add_indicator(msg, 'orange');
+		} else {
+			frm.dashboard.add_indicator(__('Sealed'), 'red');
+		}
+
 		// Show Unseal button for Vendor Bid Unsealer or System Manager
 		if (!frm.doc.__islocal && (frappe.user.has_role('Vendor Bid Unsealer') || frappe.user.has_role('System Manager'))) {
 			
 			// Only show if not fully unsealed yet
 			if (!frm.doc.unsealed) {
 				
-				// Check if current user has already unsealed
-				let user_already_unsealed = (frm.doc.unsealed_by || []).some(row => row.unsealed_by === frappe.session.user);
+				// Check if current user has already unsealed (via API check or local check if we loaded logs)
+				// Since we moved to a separate doctype, we can't easily check child table.
+				// We will rely on the API to throw a message if they try again, 
+				// OR we can do a quick call. For now, let's show the button and let API handle duplicate check.
+				// Ideally, we could fetch this status, but to keep it simple:
 				
-				if (!user_already_unsealed) {
+				// We can check if the button should be visible by calling a check method, 
+				// but standard practice is to let them click and see "Already unsealed".
+				// However, to be cleaner, we can check db.exists in python or just let it be.
 					frm.add_custom_button(__('Unseal RFQ'), function() {
 						frappe.confirm(__('Are you sure you want to unseal this RFQ? This action will be logged.'), function() {
 							frappe.call({
@@ -27,7 +42,6 @@ frappe.ui.form.on('Request for Quotation', {
 							});
 						});
 					}).addClass('btn-primary');
-				}
 			}
 		}
 	}

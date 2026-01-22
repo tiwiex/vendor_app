@@ -9,5 +9,29 @@
   "insert_after": "currency",
   "label": "Total Unsealers Required",
   "name": "Request for Quotation-total_unsealers"
+ },
+ {
+  "default": "0",
+  "description": "Current number of users who have unsealed this RFQ",
+  "doctype": "Custom Field",
+  "dt": "Request for Quotation",
+  "fieldname": "unseal_count",
+  "fieldtype": "Int",
+  "insert_after": "total_unsealers",
+  "label": "Unseal Count",
+  "name": "Request for Quotation-unseal_count",
+  "read_only": 1
+ },
+ {
+  "default": "0",
+  "description": "Indicates if the RFQ is fully unsealed",
+  "doctype": "Custom Field",
+  "dt": "Request for Quotation",
+  "fieldname": "unsealed",
+  "fieldtype": "Check",
+  "insert_after": "unseal_count",
+  "label": "Unsealed",
+  "name": "Request for Quotation-unsealed",
+  "read_only": 1
  }
 ]

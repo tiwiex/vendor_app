@@ -512,27 +512,35 @@ def unseal_rfq(rfq_name):
 	rfq = frappe.get_doc("Request for Quotation", rfq_name)
 	user = frappe.session.user
 
-	# Check if the user has already unsealed this RFQ
-	for unsealer in rfq.get("unsealed_by", []):
-		if unsealer.unsealed_by == user:
-			return {"message": _("You have already unsealed this RFQ.")}
+	# Check if log exists
+	if frappe.db.exists("Vendor RFQ Unseal", {"rfq": rfq_name, "user": user}):
+		return {"message": _("You have already unsealed this RFQ.")}
 
-	# Add the user to the 'unsealed_by' child table
-	rfq.append("unsealed_by", {
-		"unsealed_by": user,
+	# Create Unseal Log
+	log = frappe.get_doc({
+		"doctype": "Vendor RFQ Unseal",
+		"rfq": rfq_name,
+		"user": user,
 		"unsealed_on": frappe.utils.now_datetime()
 	})
+	log.insert(ignore_permissions=True)
 
-	# Update unseal count and status
-	rfq.unseal_count = len(rfq.get("unsealed_by"))
-	if rfq.unseal_count >= rfq.total_unsealers:
-		rfq.unsealed = 1
+	# Count total unseals
+	count = frappe.db.count("Vendor RFQ Unseal", {"rfq": rfq_name})
 	
-	rfq.save(ignore_permissions=True)
-	frappe.db.commit()
+	# Update RFQ directly (works on submitted docs)
+	frappe.db.set_value("Request for Quotation", rfq_name, "unseal_count", count)
+	
+	is_fully_unsealed = False
+	if count >= (rfq.total_unsealers or 1):
+		frappe.db.set_value("Request for Quotation", rfq_name, "unsealed", 1)
+		is_fully_unsealed = True
+	
+	# Commit is handled by request, but explicit commit for safety in API
+	# frappe.db.commit() -> Frappe handles this automatically on whitelist success
 
 	msg = _("RFQ {0} has been unsealed by you.").format(rfq.name)
-	if rfq.unsealed:
+	if is_fully_unsealed:
 		msg += " " + _("The RFQ is now fully unsealed.")
 
 	return {"message": msg}
