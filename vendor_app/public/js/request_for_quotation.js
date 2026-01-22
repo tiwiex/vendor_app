@@ -1,7 +1,11 @@
 frappe.ui.form.on('Request for Quotation', {
 	refresh: function(frm) {
 		// Status Indicator
-		if (frm.doc.unsealed) {
+		if (frm.doc.workflow_state) {
+			let color = frm.doc.workflow_state === 'Technical Opened' ? 'blue' : 'green';
+			if (frm.doc.workflow_state === 'Commercial Opened') color = 'orange';
+			frm.dashboard.add_indicator(__(frm.doc.workflow_state), color);
+		} else if (frm.doc.unsealed) {
 			frm.dashboard.add_indicator(__('Unsealed'), 'green');
 		} else if (frm.doc.unseal_count > 0) {
 			let msg = __('Partially Unsealed ({0}/{1})', [frm.doc.unseal_count, frm.doc.total_unsealers || 1]);
@@ -25,7 +29,7 @@ frappe.ui.form.on('Request for Quotation', {
 				// We can check if the button should be visible by calling a check method, 
 				// but standard practice is to let them click and see "Already unsealed".
 				// However, to be cleaner, we can check db.exists in python or just let it be.
-					frm.add_custom_button(__('Unseal RFQ'), function() {
+					frm.add_custom_button(__('Technical Bid Opening'), function() {
 						frappe.confirm(__('Are you sure you want to unseal this RFQ? This action will be logged.'), function() {
 							frappe.call({
 								method: 'vendor_app.api.quotation.unseal_rfq',

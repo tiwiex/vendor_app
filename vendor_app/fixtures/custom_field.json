@@ -33,5 +33,16 @@
   "label": "Unsealed",
   "name": "Request for Quotation-unsealed",
   "read_only": 1
+ },
+ {
+  "default": "Sealed",
+  "doctype": "Custom Field",
+  "dt": "Request for Quotation",
+  "fieldname": "workflow_state",
+  "fieldtype": "Data",
+  "insert_after": "unsealed",
+  "label": "Workflow State",
+  "name": "Request for Quotation-workflow_state",
+  "read_only": 1
  }
 ]

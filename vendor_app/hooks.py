@@ -70,9 +70,9 @@ fixtures = [
 	{
 		"doctype": "Property Setter",
 		"filters": [
-			["doc_type", "=", "Supplier Quotation"],
-			["field_name", "=", "valid_till"],
-			["property", "=", "reqd"]
+			["doc_type", "in", ["Supplier Quotation", "Request for Quotation"]],
+			["field_name", "in", ["valid_till", "status"]],
+			["property", "in", ["reqd", "options"]]
 		]
 	},
 	{
@@ -97,7 +97,8 @@ fixtures = [
 # include js in doctype views
 # doctype_js = {"doctype" : "public/js/doctype.js"}
 doctype_js = {
-	"Request for Quotation": "public/js/request_for_quotation.js"
+	"Request for Quotation": "public/js/request_for_quotation.js",
+	"Supplier Quotation": "public/js/supplier_quotation.js"
 }
 doctype_list_js = {"Supplier Quotation" : "public/js/supplier_quotation_list.js"}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}

@@ -4,7 +4,7 @@
 import json
 import frappe
 from frappe import _
-from frappe.utils import getdate, nowdate, get_datetime
+from frappe.utils import getdate, nowdate, get_datetime, cint
 from erpnext.accounts.party import get_party_account_currency
 from erpnext.controllers.website_list_for_contact import get_customers_suppliers
 
@@ -528,19 +528,52 @@ def unseal_rfq(rfq_name):
 	# Count total unseals
 	count = frappe.db.count("Vendor RFQ Unseal", {"rfq": rfq_name})
 	
+	# Get required count directly from DB to ensure accuracy
+	total_required = cint(frappe.db.get_value("Request for Quotation", rfq_name, "total_unsealers"))
+	if total_required < 1:
+		total_required = 1
+	
 	# Update RFQ directly (works on submitted docs)
 	frappe.db.set_value("Request for Quotation", rfq_name, "unseal_count", count)
 	
 	is_fully_unsealed = False
-	if count >= (rfq.total_unsealers or 1):
-		frappe.db.set_value("Request for Quotation", rfq_name, "unsealed", 1)
+	if count >= total_required:
+		frappe.db.set_value("Request for Quotation", rfq_name, {
+			"unsealed": 1, 
+			"status": "Opened",
+			"workflow_state": "Technical Opened"
+		})
 		is_fully_unsealed = True
-	
-	# Commit is handled by request, but explicit commit for safety in API
-	# frappe.db.commit() -> Frappe handles this automatically on whitelist success
 
-	msg = _("RFQ {0} has been unsealed by you.").format(rfq.name)
+		# Update linked Supplier Quotations to 'Technical Opened'
+		linked_quotations = frappe.db.sql("""
+			SELECT DISTINCT sq.name
+			FROM `tabSupplier Quotation` sq
+			JOIN `tabSupplier Quotation Item` sqi ON sq.name = sqi.parent
+			WHERE sqi.request_for_quotation = %s
+			AND sq.docstatus = 1
+			AND (sq.workflow_state = 'Sealed' OR sq.workflow_state IS NULL)
+		""", (rfq_name,), as_dict=1)
+
+		for qt in linked_quotations:
+			frappe.db.set_value("Supplier Quotation", qt.name, "workflow_state", "Technical Opened")
+			
+			# Log the action
+			frappe.get_doc({
+				"doctype": "Comment",
+				"comment_type": "Info",
+				"reference_doctype": "Supplier Quotation",
+				"reference_name": qt.name,
+				"content": _("Workflow state changed to Technical Opened because RFQ was fully unsealed."),
+				"comment_email": user,
+				"comment_by": user
+			}).insert(ignore_permissions=True)
+	
+	# Explicit commit to ensure updates are persisted immediately
+	frappe.db.commit()
+
+	msg = _("RFQ {0} has been unsealed by you ({1}/{2}).").format(rfq.name, count, total_required)
 	if is_fully_unsealed:
-		msg += " " + _("The RFQ is now fully unsealed.")
+		msg += "<br>" + _("The RFQ is now fully unsealed and quotations are opened.")
 
 	return {"message": msg}
