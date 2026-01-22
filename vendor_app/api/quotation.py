@@ -9,13 +9,16 @@ from erpnext.accounts.party import get_party_account_currency
 from erpnext.controllers.website_list_for_contact import get_customers_suppliers
 
 
-@frappe.whitelist()
+@frappe.whitelist(allow_guest=True)
 def create_and_submit_quotation(quotation_data):
 	"""
 	Create and submit a Supplier Quotation from RFQ
 	This fixes the issue where quotations remain as draft
 	"""
 	try:
+		if frappe.session.user == 'Guest':
+			frappe.throw(_("Please login to proceed"), frappe.PermissionError)
+
 		# Handle both dict and JSON string
 		if isinstance(quotation_data, str):
 			quotation_data = json.loads(quotation_data)
@@ -132,13 +135,16 @@ def create_and_submit_quotation(quotation_data):
 		}
 
 
-@frappe.whitelist()
+@frappe.whitelist(allow_guest=True)
 def create_draft_quotation(quotation_data):
 	"""
 	Create or update a draft Supplier Quotation from RFQ (without submitting)
 	If a draft already exists for this RFQ and supplier, it will be updated instead of creating a new one
 	"""
 	try:
+		if frappe.session.user == 'Guest':
+			frappe.throw(_("Please login to proceed"), frappe.PermissionError)
+
 		# Handle both dict and JSON string
 		if isinstance(quotation_data, str):
 			quotation_data = json.loads(quotation_data)
@@ -328,12 +334,15 @@ def create_draft_quotation(quotation_data):
 		}
 
 
-@frappe.whitelist()
+@frappe.whitelist(allow_guest=True)
 def update_draft_quotation(quotation_name, quotation_data):
 	"""
 	Update an existing draft Supplier Quotation
 	"""
 	try:
+		if frappe.session.user == 'Guest':
+			frappe.throw(_("Please login to proceed"), frappe.PermissionError)
+
 		# Handle both dict and JSON string
 		if isinstance(quotation_data, str):
 			quotation_data = json.loads(quotation_data)
@@ -427,12 +436,15 @@ def update_draft_quotation(quotation_name, quotation_data):
 		}
 
 
-@frappe.whitelist()
+@frappe.whitelist(allow_guest=True)
 def submit_draft_quotation(quotation_name):
 	"""
 	Submit an existing draft Supplier Quotation
 	"""
 	try:
+		if frappe.session.user == 'Guest':
+			frappe.throw(_("Please login to proceed"), frappe.PermissionError)
+
 		# Get the quotation document
 		sq_doc = frappe.get_doc("Supplier Quotation", quotation_name)
 		

@@ -1,6 +1,5 @@
 [
  {
-  "default": "1",
   "description": "Number of authorized users required to unseal this RFQ",
   "doctype": "Custom Field",
   "dt": "Request for Quotation",

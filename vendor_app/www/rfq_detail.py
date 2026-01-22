@@ -6,6 +6,7 @@ import frappe
 from frappe import _
 from frappe.utils import formatdate, getdate
 from erpnext.controllers.website_list_for_contact import get_customers_suppliers
+import frappe.sessions
 
 
 def get_context(context):
@@ -197,6 +198,7 @@ def get_context(context):
 	context.draft_quotation = draft_quotation
 	context.draft_quotation_data = draft_quotation_data
 	context.pathname = "rfqs"
+	context.csrf_token = frappe.sessions.get_csrf_token()
 	context.title = rfq_name
 
 
@@ -250,6 +252,3 @@ def get_existing_quotations(supplier, rfq_name):
 		q.display_status = q.workflow_state if q.workflow_state else ("Draft" if q.docstatus == 0 else "Submitted")
 	
 	return quotations
-
-
-

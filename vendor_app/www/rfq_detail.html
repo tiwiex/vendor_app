@@ -254,35 +254,47 @@
 		</div>
 		{% endfor %}
 	
-	<!-- Currency Selection -->
-	<div style="margin-top: 2rem;">
-		<label for="quotation_currency" class="form-label">Currency:</label>
-		{% if currency_is_fixed %}
-		<!-- Currency is fixed by RFQ -->
-		<div style="padding: 0.75rem; background-color: #e7f3ff; border: 1px solid #b8daff; border-radius: 3px; max-width: 400px;">
-			<i class="fas fa-lock" style="margin-right: 0.5rem; color: #004085;"></i>
-			<strong style="font-size: 1.1rem;">{{ currency }}</strong>
-			<span style="color: #004085; margin-left: 0.5rem;">({{ currency_symbol }})</span>
-			<div style="font-size: 0.85rem; color: #004085; margin-top: 0.25rem;">
-				Currency is set by the RFQ and cannot be changed
+	<!-- Currency & Notes Section -->
+	<div class="row mt-4">
+		<div class="col-md-4">
+			<label for="quotation_currency" class="form-label">Currency:</label>
+			{% if currency_is_fixed %}
+			<!-- Currency is fixed by RFQ -->
+			<div style="padding: 0.75rem; background-color: #e7f3ff; border: 1px solid #b8daff; border-radius: 3px;">
+				<i class="fas fa-lock" style="margin-right: 0.5rem; color: #004085;"></i>
+				<strong style="font-size: 1.1rem;">{{ currency }}</strong>
+				<span style="color: #004085; margin-left: 0.5rem;">({{ currency_symbol }})</span>
+				<div style="font-size: 0.85rem; color: #004085; margin-top: 0.25rem;">
+					Currency is set by the RFQ
+				</div>
 			</div>
+			<input type="hidden" id="quotation_currency" value="{{ currency }}">
+			{% else %}
+			<!-- Currency can be selected -->
+			<select 
+				class="form-control" 
+				id="quotation_currency" 
+				{% if not has_submitted_quotation %}required{% else %}disabled{% endif %}
+				style="{% if has_submitted_quotation %}background-color: #e9ecef; cursor: not-allowed;{% endif %}"
+			>
+				{% for curr in currency_options %}
+				<option value="{{ curr.value }}" data-symbol="{{ curr.symbol }}" {% if has_submitted_quotation and submitted_quotation %}{% if curr.value == submitted_quotation.currency %}selected{% endif %}{% elif curr.value == currency %}selected{% endif %}>
+					{{ curr.label }}
+				</option>
+				{% endfor %}
+			</select>
+			{% endif %}
 		</div>
-		<input type="hidden" id="quotation_currency" value="{{ currency }}">
-		{% else %}
-		<!-- Currency can be selected -->
-		<select 
-			class="form-control" 
-			id="quotation_currency" 
-			{% if not has_submitted_quotation %}required{% else %}disabled{% endif %}
-			style="max-width: 300px; {% if has_submitted_quotation %}background-color: #e9ecef; cursor: not-allowed;{% endif %}"
-		>
-			{% for curr in currency_options %}
-			<option value="{{ curr.value }}" data-symbol="{{ curr.symbol }}" {% if has_submitted_quotation and submitted_quotation %}{% if curr.value == submitted_quotation.currency %}selected{% endif %}{% elif curr.value == currency %}selected{% endif %}>
-				{{ curr.label }}
-			</option>
-			{% endfor %}
-		</select>
-		{% endif %}
+		<div class="col-md-8">
+			<label for="terms" class="form-label">Notes / Terms:</label>
+			<textarea 
+				class="form-control" 
+				id="terms" 
+				rows="3" 
+				{% if has_submitted_quotation %}readonly{% endif %}
+				style="{% if has_submitted_quotation %}background-color: #e9ecef; cursor: not-allowed;{% endif %}"
+			>{% if has_submitted_quotation and submitted_quotation %}{{ submitted_quotation.terms or "" }}{% elif draft_quotation_data %}{{ draft_quotation_data.terms }}{% endif %}</textarea>
+		</div>
 	</div>
 	
 		<!-- Grand Total -->
@@ -291,33 +303,31 @@
 			<span id="grand-total" style="font-weight: 600;"><span id="currency-symbol">{{ currency_symbol }}</span> <span id="grand-total-amount">0.0</span></span>
 		</div>
 		
-		<!-- Terms -->
-		<div style="margin-top: 2rem;">
-			<label for="terms" class="form-label">Notes:</label>
-			<textarea 
-				class="form-control" 
-				id="terms" 
-				rows="3" 
-				{% if has_submitted_quotation %}readonly{% endif %}
-				style="height: 100px; {% if has_submitted_quotation %}background-color: #e9ecef; cursor: not-allowed;{% endif %}"
-			>{% if has_submitted_quotation and submitted_quotation %}{{ submitted_quotation.terms or "" }}{% elif draft_quotation_data %}{{ draft_quotation_data.terms }}{% endif %}</textarea>
-		</div>
-		
 		<!-- Document Uploads -->
-		<div style="margin-top: 2rem;">
-			<label class="form-label">Technical Bid Docs:</label>
-			{% if not has_submitted_quotation %}
-			<input type="file" id="technical_bid_docs" class="form-control" multiple>
-			{% endif %}
-			<div id="technical-docs-list" style="margin-top: 0.5rem;"></div>
-		</div>
-		
-		<div style="margin-top: 1.5rem;">
-			<label class="form-label">Commercial Bid Docs:</label>
-			{% if not has_submitted_quotation %}
-			<input type="file" id="commercial_bid_docs" class="form-control" multiple>
-			{% endif %}
-			<div id="commercial-docs-list" style="margin-top: 0.5rem;"></div>
+		<div class="card mt-4">
+			<div class="card-header bg-light">
+				<h5 class="mb-0"><i class="fas fa-paperclip me-2"></i>Bid Attachments</h5>
+			</div>
+			<div class="card-body">
+				<div class="row">
+					<div class="col-md-6 mb-3 mb-md-0">
+						<h6 class="text-primary mb-3">Technical Bid</h6>
+						<p class="text-muted small">Upload technical specifications, drawings, and compliance documents here.</p>
+						{% if not has_submitted_quotation %}
+						<input type="file" id="technical_bid_docs" class="form-control" multiple>
+						{% endif %}
+						<div id="technical-docs-list" style="margin-top: 0.5rem;"></div>
+					</div>
+					<div class="col-md-6">
+						<h6 class="text-warning mb-3">Commercial Bid</h6>
+						<p class="text-muted small">Upload pricing schedules and commercial terms here.</p>
+						{% if not has_submitted_quotation %}
+						<input type="file" id="commercial_bid_docs" class="form-control" multiple>
+						{% endif %}
+						<div id="commercial-docs-list" style="margin-top: 0.5rem;"></div>
+					</div>
+				</div>
+			</div>
 		</div>
 	</form>
 </div>
@@ -592,15 +602,11 @@ function calculateGrandTotal() {
 			name: 'file',
 			server: {
 				process: {
-					url: '/api/method/upload_file',
+					url: '/api/method/vendor_app.api.file.upload_bid_file',
 					method: 'POST',
 					withCredentials: true,
 					headers: {
 						'X-Frappe-CSRF-Token': getCSRFToken() || ''
-					},
-					ondata: (formData) => {
-						formData.append('is_private', 1);
-						return formData;
 					},
 					onload: (response) => {
 						try {
@@ -612,6 +618,10 @@ function calculateGrandTotal() {
 							// noop
 						}
 						throw new Error('Upload failed');
+					},
+					onerror: (response) => {
+						console.error('FilePond Error:', response);
+						return response;
 					}
 				}
 			}
@@ -688,21 +698,16 @@ function calculateGrandTotal() {
 	}
 
 	function getCSRFToken() {
+		if (window.frappe && frappe.csrf_token) {
+			return frappe.csrf_token;
+		}
 		// Get CSRF token from meta tag or cookie
-		if (csrfToken) {
+		if (csrfToken && csrfToken !== "None") {
 			return csrfToken;
 		}
 		const metaTag = document.querySelector('meta[name="csrf-token"]');
 		if (metaTag) {
 			return metaTag.getAttribute('content');
-		}
-		// Try to get from cookie
-		const cookies = document.cookie.split(';');
-		for (let cookie of cookies) {
-			const [name, value] = cookie.trim().split('=');
-			if (name === 'csrf_token') {
-				return value;
-			}
 		}
 		return '';
 	}
@@ -1033,4 +1038,3 @@ function calculateGrandTotal() {
 
 {% endblock %}
 <!-- End of page_script block -->
-

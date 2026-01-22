@@ -1,4 +1,12 @@
 frappe.ui.form.on('Request for Quotation', {
+	onload: function(frm) {
+		if (frm.is_new() && !frm.doc.total_unsealers) {
+			frappe.db.get_single_value('Vendor Settings', 'number_of_unsealers').then(val => {
+				if (val) frm.set_value('total_unsealers', val);
+			});
+		}
+	},
+
 	refresh: function(frm) {
 		// Status Indicator
 		if (frm.doc.workflow_state) {
