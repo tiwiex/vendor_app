@@ -81,7 +81,9 @@ function handle_sealed_bid_visibility(frm) {
 	const total_fields = ['total', 'net_total', 'grand_total', 'base_grand_total', 
 		'base_total', 'base_net_total', 'rounded_total', 'in_words', 'discount_amount',
 		'taxes_and_charges_added', 'taxes_and_charges_deducted', 'total_taxes_and_charges',
-		'base_taxes_and_charges_added', 'base_taxes_and_charges_deducted', 'base_total_taxes_and_charges'];
+		'base_taxes_and_charges_added', 'base_taxes_and_charges_deducted', 'base_total_taxes_and_charges',
+		'total_qty', 'total_net_weight', 'base_discount_amount', 'additional_discount_percentage', 'apply_discount_on',
+		'rounding_adjustment', 'base_rounding_adjustment'];
 	
 	total_fields.forEach(field => {
 		frm.toggle_display(field, show_commercial);

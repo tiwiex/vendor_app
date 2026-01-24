@@ -13,16 +13,16 @@ frappe.listview_settings['Supplier Quotation'] = {
 			
 			// Bind to render-complete to handle pagination and filters
 			listview.page.wrapper.on('render-complete.vendor_app', function() {
-				mask_sealed_bids(listview);
+				setTimeout(() => mask_sealed_bids(listview), 100);
 			});
 		}
 		
 		// Also run immediately in case render is already done
-		mask_sealed_bids(listview);
+		setTimeout(() => mask_sealed_bids(listview), 100);
 	},
 
 	onload: function(listview) {
-		mask_sealed_bids(listview);
+		setTimeout(() => mask_sealed_bids(listview), 100);
 	},
 	
 	get_indicator: function(doc) {
@@ -52,20 +52,31 @@ frappe.listview_settings['Supplier Quotation'] = {
 };
 
 function mask_sealed_bids(listview) {
-	if (!listview || !listview.$result || !listview.data) return;
+	try {
+		if (!listview || !listview.$result || !Array.isArray(listview.data)) return;
 
-	listview.$result.find('.list-row').each(function() {
-		var $row = $(this);
-		var name = $row.attr('data-name');
-		var doc = listview.data.find(d => d.name === name);
-		
-		// If submitted and not Commercial Opened, mask the totals
-		if (doc && doc.docstatus == 1 && ['Sealed', 'Technical Opened'].includes(doc.workflow_state)) {
-			const sealed_html = `<span style="color: #8d99a6; font-style: italic;">${__('Sealed')}</span>`;
+		const sensitive_fields = [
+			'grand_total', 'base_grand_total', 'currency', 
+			'total_qty', 'total_net_weight', 
+			'rounding_adjustment', 'base_rounding_adjustment'
+		];
+
+		listview.$result.find('.list-row').each(function() {
+			var $row = $(this);
+			var name = $row.attr('data-name');
+			var doc = listview.data.find(d => d.name === name);
 			
-			// Mask Grand Total and Base Grand Total
-			$row.find('[data-fieldname="grand_total"]').html(sealed_html);
-			$row.find('[data-fieldname="base_grand_total"]').html(sealed_html);
-		}
-	});
+			// If submitted and not Commercial Opened, mask the totals
+			if (doc && doc.docstatus == 1 && ['Sealed', 'Technical Opened'].includes(doc.workflow_state)) {
+				const sealed_html = `<span style="color: #8d99a6; font-style: italic;">${__('Sealed')}</span>`;
+				
+				// Mask sensitive fields
+				sensitive_fields.forEach(field => {
+					$row.find(`[data-fieldname="${field}"]`).html(sealed_html);
+				});
+			}
+		});
+	} catch (e) {
+		console.warn("Vendor App: Error masking sealed bids", e);
+	}
 }

@@ -49,7 +49,7 @@
   "dt": "Supplier Quotation",
   "fieldname": "vendor_portal_docs_section",
   "fieldtype": "Tab Break",
-  "insert_after": "terms",
+  "insert_after": "grand_total",
   "label": "Bid Documents",
   "name": "Supplier Quotation-vendor_portal_docs_section"
  },
