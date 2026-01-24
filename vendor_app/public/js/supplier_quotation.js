@@ -13,25 +13,27 @@ frappe.ui.form.on('Supplier Quotation', {
 		// Add direct download links to document tables for one-click download
 		const grid_fields = ['technical_bid_docs', 'commercial_bid_docs'];
 		grid_fields.forEach(grid_field => {
-			if (frm.fields_dict[grid_field]) {
-				frm.fields_dict[grid_field].grid.update_docfield_property(
-					'file_url', 'formatter',
-					(value, df, options, doc) => {
-						if (value) {
-							const filename = doc.document_name || value.split('/').pop();
-							return `<a href="${value}" target="_blank" download="${filename}">${filename}</a>`;
-						}
-						return null;
+			const field = frm.get_field(grid_field);
+			if (field && field.grid) {
+				const grid = field.grid;
+				grid.update_docfield_property('file_url', 'formatter', function(value, df, options, doc) {
+					if (value) {
+						const filename = doc.document_name || value.split('/').pop();
+						// event.stopPropagation() is crucial to prevent the grid row click event
+						return `<a href="${value}" target="_blank" download="${filename}" onclick="event.stopPropagation();">
+							<i class="fa fa-download" style="margin-right: 5px;"></i> ${filename}
+						</a>`;
 					}
-				);
-				frm.fields_dict[grid_field].grid.refresh();
+					return "";
+				});
+				grid.refresh();
 			}
 		});
 	},
 
 	workflow_state: function(frm) {
 		// When workflow state changes, trigger a form refresh to update UI elements
-		// (e.g., show/hide fields based on the new state).
+		console.log("Vendor App: Workflow state changed to", frm.doc.workflow_state, ". Refreshing form.");
 		frm.refresh();
 	}
 });
