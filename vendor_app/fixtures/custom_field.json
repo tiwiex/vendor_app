@@ -48,8 +48,8 @@
   "doctype": "Custom Field",
   "dt": "Supplier Quotation",
   "fieldname": "vendor_portal_docs_section",
-  "fieldtype": "Section Break",
-  "insert_after": "terms",
+  "fieldtype": "Tab Break",
+  "insert_after": "status",
   "label": "Bid Documents",
   "name": "Supplier Quotation-vendor_portal_docs_section"
  },

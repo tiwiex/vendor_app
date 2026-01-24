@@ -56,11 +56,13 @@ def get_supplier_quotations_for_supplier(supplier):
 	# Format data
 	for q in supplier_quotations:
 		q.formatted_date = formatdate(q.transaction_date)
+		
 		q.formatted_amount = frappe.format_value(
 			q.grand_total,
 			{"fieldtype": "Currency", "options": q.currency},
 			currency=q.currency
 		)
+
 		q.is_submitted = q.docstatus == 1
 		q.is_draft = q.docstatus == 0
 		# Use workflow_state if available, otherwise use docstatus
@@ -80,5 +82,3 @@ def get_supplier_quotations_for_supplier(supplier):
 		q.rfq_reference = rfq_item[0].request_for_quotation if rfq_item and rfq_item[0].request_for_quotation else None
 	
 	return supplier_quotations
-
-

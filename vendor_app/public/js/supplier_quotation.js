@@ -9,6 +9,30 @@ frappe.ui.form.on('Supplier Quotation', {
 				frappe.set_route('Form', 'Request for Quotation', rfq_item.request_for_quotation);
 			}, __('Request for Quotation'));
 		}
+
+		// Add direct download links to document tables for one-click download
+		const grid_fields = ['technical_bid_docs', 'commercial_bid_docs'];
+		grid_fields.forEach(grid_field => {
+			if (frm.fields_dict[grid_field]) {
+				frm.fields_dict[grid_field].grid.update_docfield_property(
+					'file_url', 'formatter',
+					(value, df, options, doc) => {
+						if (value) {
+							const filename = doc.document_name || value.split('/').pop();
+							return `<a href="${value}" target="_blank" download="${filename}">${filename}</a>`;
+						}
+						return null;
+					}
+				);
+				frm.fields_dict[grid_field].grid.refresh();
+			}
+		});
+	},
+
+	workflow_state: function(frm) {
+		// When workflow state changes, trigger a form refresh to update UI elements
+		// (e.g., show/hide fields based on the new state).
+		frm.refresh();
 	}
 });
 
