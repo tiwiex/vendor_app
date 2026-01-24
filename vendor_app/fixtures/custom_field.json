@@ -47,15 +47,6 @@
  {
   "doctype": "Custom Field",
   "dt": "Supplier Quotation",
-  "fieldname": "terms_tab",
-  "fieldtype": "Tab Break",
-  "insert_after": "in_words",
-  "label": "Terms",
-  "name": "Supplier Quotation-terms_tab"
- },
- {
-  "doctype": "Custom Field",
-  "dt": "Supplier Quotation",
   "fieldname": "vendor_portal_docs_section",
   "fieldtype": "Tab Break",
   "insert_after": "terms",
