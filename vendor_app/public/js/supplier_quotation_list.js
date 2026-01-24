@@ -8,14 +8,20 @@ frappe.listview_settings['Supplier Quotation'] = {
 	
 	refresh: function(listview) {
 		// Ensure we unbind previous events to avoid duplicates
-		listview.page.wrapper.off('render-complete.vendor_app');
-		
-		// Bind to render-complete to handle pagination and filters
-		listview.page.wrapper.on('render-complete.vendor_app', function() {
-			mask_sealed_bids(listview);
-		});
+		if (listview.page && listview.page.wrapper) {
+			listview.page.wrapper.off('render-complete.vendor_app');
+			
+			// Bind to render-complete to handle pagination and filters
+			listview.page.wrapper.on('render-complete.vendor_app', function() {
+				mask_sealed_bids(listview);
+			});
+		}
 		
 		// Also run immediately in case render is already done
+		mask_sealed_bids(listview);
+	},
+
+	onload: function(listview) {
 		mask_sealed_bids(listview);
 	},
 	
@@ -36,16 +42,17 @@ frappe.listview_settings['Supplier Quotation'] = {
 		// Fall back to docstatus if no workflow_state
 		if (doc.docstatus == 1) {
 			return [__('Submitted'), 'blue', 'docstatus,=,1'];
-		} else if (doc.docstatus == 0) {
-			return [__('Draft'), 'gray', 'docstatus,=,0'];
 		} else if (doc.docstatus == 2) {
 			return [__('Cancelled'), 'red', 'docstatus,=,2'];
 		}
+		
+		// Default fallback to ensure a valid return value
+		return [__('Draft'), 'gray', 'docstatus,=,0'];
 	}
 };
 
 function mask_sealed_bids(listview) {
-	if (!listview.$result) return;
+	if (!listview || !listview.$result || !listview.data) return;
 
 	listview.$result.find('.list-row').each(function() {
 		var $row = $(this);
@@ -53,7 +60,7 @@ function mask_sealed_bids(listview) {
 		var doc = listview.data.find(d => d.name === name);
 		
 		// If submitted and not Commercial Opened, mask the totals
-		if (doc && doc.docstatus == 1 && doc.workflow_state !== 'Commercial Opened') {
+		if (doc && doc.docstatus == 1 && ['Sealed', 'Technical Opened'].includes(doc.workflow_state)) {
 			const sealed_html = `<span style="color: #8d99a6; font-style: italic;">${__('Sealed')}</span>`;
 			
 			// Mask Grand Total and Base Grand Total
