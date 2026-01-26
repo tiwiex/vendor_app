@@ -5,6 +5,8 @@
  "editable_grid": 1,
  "engine": "InnoDB",
  "field_order": [
+  "portal_settings_section",
+  "brand_logo",
   "email_settings_section",
   "technical_bid_email",
   "commercial_bid_email",
@@ -15,6 +17,16 @@
   "number_of_unsealers"
  ],
  "fields": [
+  {
+   "fieldname": "portal_settings_section",
+   "fieldtype": "Section Break",
+   "label": "Portal Settings"
+  },
+  {
+   "fieldname": "brand_logo",
+   "fieldtype": "Attach Image",
+   "label": "Brand Logo"
+  },
   {
    "fieldname": "email_settings_section",
    "fieldtype": "Section Break",

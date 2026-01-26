@@ -7,29 +7,126 @@
 	<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 	<!-- Custom CSS -->
 	<link href="/assets/vendor_app/css/vendor_portal.css" rel="stylesheet">
+	<style>
+		:root {
+			--primary-color: #0056b3;
+			--secondary-color: #6c757d;
+			--bg-light: #f8f9fa;
+			--sidebar-width: 260px;
+			--header-height: 70px;
+			--card-shadow: 0 4px 6px rgba(0, 0, 0, 0.05);
+		}
+
+		body {
+			background-color: var(--bg-light);
+			font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+		}
+
+		.vendor-portal-wrapper {
+			display: flex;
+			min-height: 100vh;
+		}
+
+		.vendor-sidebar {
+			width: var(--sidebar-width);
+			background: white;
+			border-right: 1px solid rgba(0,0,0,0.05);
+			position: fixed;
+			height: 100vh;
+			z-index: 1000;
+			display: flex;
+			flex-direction: column;
+			box-shadow: 2px 0 10px rgba(0,0,0,0.02);
+		}
+
+		.sidebar-header {
+			height: var(--header-height);
+			display: flex;
+			align-items: center;
+			padding: 0 1.5rem;
+			border-bottom: 1px solid rgba(0,0,0,0.05);
+		}
+
+		.sidebar-logo {
+			max-height: 40px;
+			max-width: 100%;
+			object-fit: contain;
+		}
+
+		.nav-menu {
+			list-style: none;
+			padding: 1.5rem 0;
+			margin: 0;
+		}
+
+		.nav-link {
+			color: #495057;
+			padding: 0.85rem 1.5rem;
+			display: flex;
+			align-items: center;
+			font-weight: 500;
+			transition: all 0.2s;
+			border-left: 3px solid transparent;
+		}
+
+		.nav-link:hover {
+			color: var(--primary-color);
+			background-color: #f8f9fa;
+		}
+
+		.nav-link.active {
+			color: var(--primary-color);
+			background-color: #e7f1ff;
+			border-left-color: var(--primary-color);
+		}
+
+		.nav-link i {
+			width: 24px;
+			margin-right: 10px;
+			text-align: center;
+		}
+
+		.vendor-main-content {
+			flex: 1;
+			margin-left: var(--sidebar-width);
+			display: flex;
+			flex-direction: column;
+			min-width: 0;
+		}
+	</style>
 {% endblock %}
 
 {% block page_content %}
+{% set brand_logo = frappe.db.get_single_value("Vendor Settings", "brand_logo") %}
 <div class="vendor-portal-wrapper">
 	<!-- Left Sidebar -->
 	<aside class="vendor-sidebar">
 		<div class="sidebar-header">
-			<h4><a href="/vendor_portal" style="text-decoration: none; color: inherit;">Vendor Portal</a></h4>
+			<a href="/vendor_portal" style="text-decoration: none; color: inherit; display: flex; align-items: center; width: 100%;">
+				{% if brand_logo %}
+				<img src="{{ brand_logo }}" alt="Logo" class="sidebar-logo">
+				{% else %}
+				<h4 class="mb-0 fw-bold text-primary">Vendor Portal</h4>
+				{% endif %}
+			</a>
 		</div>
 		<nav class="sidebar-nav">
 			<ul class="nav-menu">
 				<li class="nav-item">
 					<a href="/vendor_portal" class="nav-link {% if pathname == 'vendor_portal' %}active{% endif %}">
+						<i class="fas fa-home"></i>
 						<span>Dashboard</span>
 					</a>
 				</li>
 				<li class="nav-item">
 					<a href="/rfqs" class="nav-link {% if pathname == 'rfqs' %}active{% endif %}">
+						<i class="fas fa-file-alt"></i>
 						<span>Request for Quotations</span>
 					</a>
 				</li>
 				<li class="nav-item">
 					<a href="/supplier_quotations" class="nav-link {% if pathname == 'supplier_quotations' %}active{% endif %}">
+						<i class="fas fa-file-invoice-dollar"></i>
 						<span>Supplier Quotation</span>
 					</a>
 				</li>
