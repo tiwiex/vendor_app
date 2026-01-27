@@ -14,7 +14,11 @@
   "send_technical_on_submit",
   "send_commercial_on_submit",
   "vendor_settings_tab",
-  "number_of_unsealers"
+  "number_of_unsealers",
+  "vendor_instructions_tab",
+  "instruction_description",
+  "onboarding_requirement",
+  "enquiries"
  ],
  "fields": [
   {
@@ -75,6 +79,26 @@
    "fieldname": "number_of_unsealers",
    "fieldtype": "Int",
    "label": "Number of Unsealers"
+  },
+  {
+   "fieldname": "vendor_instructions_tab",
+   "fieldtype": "Tab Break",
+   "label": "Vendor Instructions"
+  },
+  {
+   "fieldname": "instruction_description",
+   "fieldtype": "Text Editor",
+   "label": "Description"
+  },
+  {
+   "fieldname": "onboarding_requirement",
+   "fieldtype": "Text Editor",
+   "label": "Onboarding Requirement"
+  },
+  {
+   "fieldname": "enquiries",
+   "fieldtype": "Text Editor",
+   "label": "Enquiries"
   }
  ],
  "index_web_pages_for_search": 1,

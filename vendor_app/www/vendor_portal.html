@@ -175,12 +175,25 @@
 		width: 60px;
 		background-color: var(--accent-color);
 	}
+
+	.nav-tabs .nav-link {
+		color: var(--secondary-color);
+		font-weight: 500;
+	}
+	
+	.nav-tabs .nav-link.active {
+		color: var(--primary-color);
+		font-weight: 600;
+	}
 </style>
 {% endblock %}
 
 {% block content %}
 {% set brand_logo = frappe.db.get_single_value("Vendor Settings", "brand_logo") %}
 {% set faqs = frappe.get_all("Vendor FAQs", filters={"published": 1}, fields=["question", "answer"], order_by="creation desc") %}
+{% set instruction_description = frappe.db.get_single_value("Vendor Settings", "instruction_description") %}
+{% set onboarding_requirement = frappe.db.get_single_value("Vendor Settings", "onboarding_requirement") %}
+{% set enquiries = frappe.db.get_single_value("Vendor Settings", "enquiries") %}
 
 <div class="hero-section">
 	<div class="d-flex align-items-center mb-3">
@@ -192,6 +205,37 @@
 	<h1 class="display-5 fw-bold mb-2">Welcome, Partner</h1>
 	<p class="lead mb-0" style="opacity: 0.9;">Manage your bids, RFQs, and company profile in one secure location.</p>
 </div>
+
+{% if instruction_description or onboarding_requirement or enquiries %}
+<div class="card shadow-sm border-0 mb-5">
+	<div class="card-header bg-white border-bottom-0 pt-4 px-4">
+		<ul class="nav nav-tabs card-header-tabs" id="instructionTabs" role="tablist">
+			<li class="nav-item" role="presentation">
+				<button class="nav-link active" id="description-tab" data-bs-toggle="tab" data-bs-target="#description" type="button" role="tab" aria-controls="description" aria-selected="true">Description</button>
+			</li>
+			<li class="nav-item" role="presentation">
+				<button class="nav-link" id="onboarding-tab" data-bs-toggle="tab" data-bs-target="#onboarding" type="button" role="tab" aria-controls="onboarding" aria-selected="false">Onboarding Requirement</button>
+			</li>
+			<li class="nav-item" role="presentation">
+				<button class="nav-link" id="enquiries-tab" data-bs-toggle="tab" data-bs-target="#enquiries" type="button" role="tab" aria-controls="enquiries" aria-selected="false">Enquiries</button>
+			</li>
+		</ul>
+	</div>
+	<div class="card-body p-4">
+		<div class="tab-content" id="instructionTabsContent">
+			<div class="tab-pane fade show active" id="description" role="tabpanel" aria-labelledby="description-tab">
+				{{ instruction_description or "" }}
+			</div>
+			<div class="tab-pane fade" id="onboarding" role="tabpanel" aria-labelledby="onboarding-tab">
+				{{ onboarding_requirement or "" }}
+			</div>
+			<div class="tab-pane fade" id="enquiries" role="tabpanel" aria-labelledby="enquiries-tab">
+				{{ enquiries or "" }}
+			</div>
+		</div>
+	</div>
+</div>
+{% endif %}
 
 {% if supplier %}
 <!-- Statistics Cards -->
