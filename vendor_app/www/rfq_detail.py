@@ -5,8 +5,23 @@ import json
 import frappe
 from frappe import _
 from frappe.utils import formatdate, getdate
-from erpnext.controllers.website_list_for_contact import get_customers_suppliers
+from vendor_app.utils.supplier_portal import get_unique_supplier_for_user
 import frappe.sessions
+
+
+def _normalize_bid_docs(doc_rows):
+	"""Normalize bid document child rows for template rendering."""
+	normalized = []
+	for row in (doc_rows or []):
+		file_url = row.get("file_url") if hasattr(row, "get") else getattr(row, "file_url", None)
+		if not file_url:
+			continue
+		normalized.append({
+			"name": row.get("document_name") if hasattr(row, "get") else getattr(row, "document_name", ""),
+			"url": file_url,
+			"size": row.get("file_size") if hasattr(row, "get") else getattr(row, "file_size", "")
+		})
+	return normalized
 
 
 def get_context(context):
@@ -100,26 +115,37 @@ def get_context(context):
 					"name": sq_doc.name,
 					"terms": sq_doc.terms or "",
 					"currency": sq_doc.currency,
-					"technical_bid_docs": parse_attach_multiple(sq_doc.technical_bid_docs),
-					"commercial_bid_docs": parse_attach_multiple(sq_doc.commercial_bid_docs),
+					"technical_bid_docs": _normalize_bid_docs(sq_doc.get("technical_bid_docs")),
+					"commercial_bid_docs": _normalize_bid_docs(sq_doc.get("commercial_bid_docs")),
 					"items": []
 				}
-				# Map quotation items to RFQ items by idx
+
+				# Build RFQ item lookup for robust submitted-item mapping
+				rfq_items_by_name = {item.name: item for item in (rfq_doc.items or []) if item.name}
+				rfq_items_by_code = {}
+				for item in (rfq_doc.items or []):
+					if item.item_code and item.item_code not in rfq_items_by_code:
+						rfq_items_by_code[item.item_code] = item
+
+				# Map quotation items to RFQ items by RFQ item link, fallback to item_code
 				for sq_item in sq_doc.items:
-					# Find matching RFQ item
-					for rfq_item in rfq_doc.items:
-						if rfq_item.name == sq_item.request_for_quotation_item:
-							submitted_quotation["items"].append({
-								"idx": rfq_item.idx,
-								"rate": sq_item.rate,
-								"qty": sq_item.qty
-							})
-							# Also create a map for easy template access
-							submitted_quotation_items_map[rfq_item.idx] = {
-								"rate": sq_item.rate,
-								"qty": sq_item.qty
-							}
-							break
+					rfq_item = None
+					if sq_item.request_for_quotation_item:
+						rfq_item = rfq_items_by_name.get(sq_item.request_for_quotation_item)
+					if not rfq_item and sq_item.item_code:
+						rfq_item = rfq_items_by_code.get(sq_item.item_code)
+					if not rfq_item:
+						continue
+
+					submitted_quotation["items"].append({
+						"idx": rfq_item.idx,
+						"rate": sq_item.rate,
+						"qty": sq_item.qty
+					})
+					submitted_quotation_items_map[rfq_item.idx] = {
+						"rate": sq_item.rate,
+						"qty": sq_item.qty
+					}
 			except Exception as e:
 				frappe.log_error(f"Error loading submitted quotation {submitted_quotation_dict['name']}: {e}", "RFQ Detail Page")
 				pass
@@ -203,9 +229,8 @@ def get_context(context):
 
 
 def get_supplier():
-	"""Get supplier linked to current user"""
-	customers, suppliers = get_customers_suppliers("Request for Quotation Supplier", frappe.session.user)
-	return suppliers[0] if suppliers else None
+	"""Get the single supplier linked to current portal user."""
+	return get_unique_supplier_for_user()
 
 
 def check_supplier_has_access(supplier, rfq_name):
@@ -219,15 +244,17 @@ def check_supplier_has_access(supplier, rfq_name):
 
 def get_existing_quotations(supplier, rfq_name):
 	"""Get existing quotations for this RFQ"""
-	quotations = frappe.db.sql("""
+	workflow_state_select = ", sq.workflow_state" if frappe.db.has_column("Supplier Quotation", "workflow_state") else ", NULL AS workflow_state"
+	submission_status_select = ", sq.submission_status" if frappe.db.has_column("Supplier Quotation", "submission_status") else ", NULL AS submission_status"
+
+	quotations = frappe.db.sql(f"""
 		SELECT DISTINCT
 			sq.name,
 			sq.status,
 			sq.transaction_date,
 			sq.grand_total,
 			sq.currency,
-			sq.docstatus,
-			sq.workflow_state
+			sq.docstatus{workflow_state_select}{submission_status_select}
 		FROM
 			`tabSupplier Quotation Item` sqi,
 			`tabSupplier Quotation` sq
@@ -249,6 +276,6 @@ def get_existing_quotations(supplier, rfq_name):
 		)
 		q.is_submitted = q.docstatus == 1
 		q.is_draft = q.docstatus == 0
-		q.display_status = q.workflow_state if q.workflow_state else ("Draft" if q.docstatus == 0 else "Submitted")
+		q.display_status = q.submission_status or q.workflow_state or ("Draft" if q.docstatus == 0 else "Submitted")
 	
 	return quotations

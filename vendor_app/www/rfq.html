@@ -1,0 +1,49 @@
+{% extends "templates/pages/base.html" %}
+
+{% block title %}Request for Quotation{% endblock %}
+
+{% block page_content %}
+<div class="vendor-page-header">
+	<h1>Request for Quotation</h1>
+	<p class="text-muted">Open RFQs available to your supplier account.</p>
+</div>
+
+{% if rfqs %}
+<ul class="list-unstyled vendor-rfq-list">
+	{% for rfq in rfqs %}
+	<li class="web-list-item vendor-rfq-list-item">
+		<div class="vendor-rfq-number-col">
+			<a href="{{ rfq.detail_url }}"><span class="indicator gray">{{ rfq.name }}</span></a>
+			<div class="vendor-rfq-date">{{ rfq.formatted_date }}</div>
+		</div>
+		<div class="vendor-rfq-purpose-col">
+			<a href="{{ rfq.detail_url }}" class="vendor-rfq-title">{{ rfq.display_title }}</a>
+		</div>
+		<div class="vendor-rfq-status-col">
+			{% if rfq.quote_status == "Received" %}
+			<span class="indicator-pill green">Submitted</span>
+			{% elif rfq.quote_status == "Pending" %}
+			<span class="indicator-pill blue">Open</span>
+			{% else %}
+			<span class="indicator-pill gray">{{ rfq.quote_status or "Pending" }}</span>
+			{% endif %}
+		</div>
+		<div class="vendor-rfq-action-col">
+			{% if rfq.submitted_quotation_name %}
+			<a href="{{ rfq.submitted_quotation_url }}" class="btn btn-sm btn-secondary">
+				View Quotation: {{ rfq.submitted_quotation_name }}
+			</a>
+			{% else %}
+			<a href="{{ rfq.detail_url }}" class="btn btn-sm btn-primary">Open</a>
+			{% endif %}
+		</div>
+	</li>
+	{% endfor %}
+</ul>
+{% else %}
+<div class="empty-apps-state">
+	<img class="empty-list-icon" src="/assets/frappe/images/ui-states/list-empty-state.svg" alt="">
+	<div class="mt-4">No open RFQs found for your supplier account.</div>
+</div>
+{% endif %}
+{% endblock %}

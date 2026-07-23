@@ -1,14 +1,18 @@
 [
  {
+  "default_value": null,
+  "doc_type": "Supplier Quotation",
+  "docstatus": 0,
   "doctype": "Property Setter",
   "doctype_or_field": "DocField",
-  "doc_type": "Supplier Quotation",
   "field_name": "valid_till",
+  "is_system_generated": 0,
+  "modified": "2026-02-06 21:14:23.307036",
+  "module": null,
+  "name": "Supplier Quotation-valid_till-reqd",
   "property": "reqd",
   "property_type": "Check",
-  "value": "1",
-  "name": "Supplier Quotation-valid_till-reqd"
+  "row_name": null,
+  "value": "1"
  }
 ]
-
-

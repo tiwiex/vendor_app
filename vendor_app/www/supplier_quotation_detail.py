@@ -5,7 +5,7 @@ import json
 import frappe
 from frappe import _
 from frappe.utils import formatdate
-from erpnext.controllers.website_list_for_contact import get_customers_suppliers
+from vendor_app.utils.supplier_portal import get_unique_supplier_for_user
 
 
 def get_context(context):
@@ -43,9 +43,8 @@ def get_context(context):
 
 
 def get_supplier():
-	"""Get supplier linked to current user"""
-	customers, suppliers = get_customers_suppliers("Supplier Quotation", frappe.session.user)
-	return suppliers[0] if suppliers else None
+	"""Get the single supplier linked to current portal user."""
+	return get_unique_supplier_for_user()
 
 
 

@@ -10,16 +10,17 @@
 {% if rfqs %}
 <ul class="web-list">
 	{% for rfq in rfqs %}
-	<li class="web-list-item">
-		<div>
+	<li class="web-list-item vendor-rfq-list-item">
+		<div class="vendor-rfq-number-col">
 			<a href="{{ rfq.detail_url }}" style="text-decoration: none; color: inherit;">
 				<span class="indicator gray">{{ rfq.name }}</span>
 			</a>
-			<div style="margin-top: 0.5rem; color: var(--text-secondary); font-size: 0.9rem;">
-				{{ rfq.formatted_date }}
-			</div>
+			<div class="vendor-rfq-date">{{ rfq.formatted_date }}</div>
 		</div>
-		<div style="text-align: right;">
+		<div class="vendor-rfq-purpose-col">
+			<a href="{{ rfq.detail_url }}" class="vendor-rfq-title">{{ rfq.display_title }}</a>
+		</div>
+		<div class="vendor-rfq-status-col">
 			{% if rfq.is_expired %}
 			<span class="badge bg-danger">Expired</span>
 			{% elif rfq.quote_status == "Received" %}
@@ -29,13 +30,10 @@
 			{% else %}
 			<span class="badge bg-secondary">{{ rfq.status }}</span>
 			{% endif %}
-			<div style="margin-top: 0.5rem;">
-				{% if rfq.first_item_name %}
-				<span style="color: var(--text-secondary); font-size: 0.9rem;">{{ rfq.first_item_name }}</span>
-				{% endif %}
+			<div class="vendor-rfq-actions">
 				{% if rfq.submitted_quotation_name %}
 				<div style="margin-top: 0.25rem;">
-					<a href="{{ rfq.submitted_quotation_url }}" style="color: var(--primary-color); text-decoration: none; font-size: 0.85rem;">
+					<a href="{{ rfq.submitted_quotation_url }}" class="vendor-rfq-quotation-link">
 						View Quotation: {{ rfq.submitted_quotation_name }}
 					</a>
 				</div>

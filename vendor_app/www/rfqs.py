@@ -4,7 +4,7 @@
 import frappe
 from frappe import _
 from frappe.utils import formatdate, getdate, nowdate
-from erpnext.controllers.website_list_for_contact import get_customers_suppliers
+from vendor_app.utils.supplier_portal import get_unique_supplier_for_user
 
 
 def get_context(context):
@@ -29,16 +29,17 @@ def get_context(context):
 
 
 def get_supplier():
-	"""Get supplier linked to current user"""
-	customers, suppliers = get_customers_suppliers("Request for Quotation Supplier", frappe.session.user)
-	return suppliers[0] if suppliers else None
+	"""Get the single supplier linked to current portal user."""
+	return get_unique_supplier_for_user()
 
 
 def get_rfqs_for_supplier(supplier):
 	"""Get all RFQs assigned to supplier"""
-	rfqs = frappe.db.sql("""
+	rfq_title_select = "rfq.rfq_title," if frappe.db.has_column("Request for Quotation", "rfq_title") else "NULL AS rfq_title,"
+	rfqs = frappe.db.sql(f"""
 		SELECT 
 			rfq.name,
+			{rfq_title_select}
 			rfq.transaction_date,
 			rfq.status,
 			rfq.company,
@@ -59,26 +60,29 @@ def get_rfqs_for_supplier(supplier):
 			rfq.transaction_date DESC, rfq.creation DESC
 	""", {"supplier": supplier}, as_dict=1)
 	
+	workflow_state_select = ", sq.workflow_state" if frappe.db.has_column("Supplier Quotation", "workflow_state") else ", NULL AS workflow_state"
+	submission_status_select = ", sq.submission_status" if frappe.db.has_column("Supplier Quotation", "submission_status") else ", NULL AS submission_status"
+
 	# Format dates and get items
 	from urllib.parse import quote
 	for rfq in rfqs:
 		rfq_name = str(rfq.name)  # Ensure it's a string
 		rfq.formatted_date = formatdate(rfq.transaction_date)
 		rfq.is_expired = getdate(rfq.transaction_date) < getdate(nowdate()) - frappe.utils.relativedelta(days=30)
-		# Get first item name for display
+		# Keep the item available for detail context, but never use it as the RFQ title.
 		first_item = frappe.get_all("Request for Quotation Item", 
 			filters={"parent": rfq_name}, 
 			fields=["item_name"], 
 			limit=1)
 		rfq.first_item_name = first_item[0].item_name if first_item else ""
+		rfq.display_title = rfq.rfq_title or ""
 		# Create URL-encoded link for this RFQ - ensure each RFQ gets its own URL
 		rfq.detail_url = "/rfq_detail?name=" + quote(rfq_name, safe='')
 		
 		# Get submitted quotation for this RFQ if exists
-		submitted_quotation = frappe.db.sql("""
+		submitted_quotation = frappe.db.sql(f"""
 			SELECT DISTINCT
-				sq.name,
-				sq.workflow_state
+				sq.name{workflow_state_select}{submission_status_select}
 			FROM
 				`tabSupplier Quotation Item` sqi,
 				`tabSupplier Quotation` sq
@@ -95,11 +99,10 @@ def get_rfqs_for_supplier(supplier):
 		if submitted_quotation:
 			rfq.submitted_quotation_name = submitted_quotation[0].name
 			rfq.submitted_quotation_url = "/supplier_quotation_detail?name=" + quote(submitted_quotation[0].name, safe='')
-			rfq.submitted_quotation_workflow_state = submitted_quotation[0].workflow_state
+			rfq.submitted_quotation_workflow_state = submitted_quotation[0].submission_status or submitted_quotation[0].workflow_state
 		else:
 			rfq.submitted_quotation_name = None
 			rfq.submitted_quotation_url = None
 			rfq.submitted_quotation_workflow_state = None
 	
 	return rfqs
-

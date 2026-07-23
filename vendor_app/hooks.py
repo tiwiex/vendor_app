@@ -35,24 +35,6 @@ web_include_css = "/assets/vendor_app/css/vendor_portal.css"
 # Fixtures
 fixtures = [
 	{
-		"doctype": "DocType",
-		"filters": [
-			["name", "in", ["Vendor Supplier Quotation Technical Bid", "Vendor Supplier Quotation Commercial Bid"]]
-		]
-	},
-	{
-		"doctype": "Workflow State",
-		"filters": [
-			["name", "in", ["Sealed", "Technical Opened", "Commercial Opened"]]
-		]
-	},
-	{
-		"doctype": "Workflow",
-		"filters": [
-			["name", "=", "Supplier Quotation Sealed Bid"]
-		]
-	},
-	{
 		"dt": "Custom Field",
 		"filters": [
 			["dt", "=", "Supplier Quotation"],
@@ -63,8 +45,7 @@ fixtures = [
 		"dt": "Custom Field",
 		"filters": [
 			["dt", "=", "Request for Quotation"],
-			["fieldname", "=", "currency"],
-			["fieldname", "in", ["currency", "total_unsealers"]]
+			["fieldname", "=", "currency"]
 		],
 	},
 	{
@@ -75,13 +56,6 @@ fixtures = [
 			["property", "in", ["reqd", "options"]]
 		]
 	},
-	{
-		"doctype": "Custom DocPerm",
-		"filters": [
-			["role", "in", ["Vendor Bid Unsealer", "Vendor Bid Opening Committee"]]
-		]
-	}
-
 ]
 
 # include custom scss in every website theme (without file extension ".scss")
@@ -179,9 +153,8 @@ doctype_list_js = {"Supplier Quotation" : "public/js/supplier_quotation_list.js"
 # -----------
 # Permissions evaluated in scripted ways
 
-permission_query_conditions = {
-	"Supplier Quotation": "vendor_app.utils.permissions.get_supplier_quotation_permission_query_conditions",
-}
+# Supplier Quotation visibility is owned by rfq_opening_process when installed.
+# vendor_app should not override its Pending/Open permission model.
 #
 # has_permission = {
 # 	"Event": "frappe.desk.doctype.event.event.has_permission",
@@ -200,14 +173,11 @@ permission_query_conditions = {
 # Hook on document methods and events
 
 doc_events = {
-	"Supplier Quotation": {
-		"on_submit": "vendor_app.utils.email_notifications.send_bid_notifications",
-		"after_submit": "vendor_app.utils.workflow_handlers.auto_seal_bid",
-		"before_save": "vendor_app.utils.workflow_handlers.validate_bid_opening_permissions",
-		"on_update_after_submit": "vendor_app.utils.workflow_handlers.on_workflow_state_change"
+	"Supplier": {
+		"validate": "vendor_app.utils.supplier_portal.validate_unique_supplier_portal_users"
 	},
-	"Request for Quotation": {
-		"before_insert": "vendor_app.utils.rfq_handlers.set_default_unsealers"
+	"Supplier Quotation": {
+		"on_submit": "vendor_app.utils.email_notifications.send_bid_notifications"
 	}
 }
 

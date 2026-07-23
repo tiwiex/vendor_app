@@ -59,6 +59,29 @@ body {
 	color: var(--primary-color);
 }
 
+.sidebar-supplier {
+	margin-top: 0.75rem;
+	padding-top: 0.75rem;
+	border-top: 1px solid var(--border-color);
+}
+
+.sidebar-supplier-label {
+	color: var(--text-secondary);
+	font-size: 0.7rem;
+	font-weight: 600;
+	letter-spacing: 0;
+	text-transform: uppercase;
+}
+
+.sidebar-supplier-name {
+	color: var(--text-primary);
+	font-size: 0.86rem;
+	font-weight: 600;
+	line-height: 1.3;
+	margin-top: 0.2rem;
+	overflow-wrap: anywhere;
+}
+
 .sidebar-nav {
 	flex: 1;
 	padding: 0.5rem 0;
@@ -188,6 +211,10 @@ body {
 .indicator.blue {
 	background-color: #e7f3ff;
 	color: var(--primary-color);
+}
+
+.website-list[data-doctype="Request for Quotation"] .items-preview {
+	display: none;
 }
 
 /* Status Badges - Simple Style */
@@ -640,5 +667,62 @@ body {
 
 	.vendor-main-content {
 		margin-left: 0;
+	}
+}
+
+
+/* RFQ portal list */
+.vendor-rfq-list-item {
+	display: grid;
+	grid-template-columns: minmax(150px, 0.8fr) minmax(260px, 1.7fr) minmax(180px, 1fr);
+	gap: 1rem;
+	align-items: start;
+}
+
+.vendor-rfq-date,
+.vendor-rfq-item-name {
+	margin-top: 0.45rem;
+	color: var(--text-secondary);
+	font-size: 0.9rem;
+}
+
+.vendor-rfq-title {
+	display: inline-block;
+	color: var(--text-primary);
+	font-size: 1rem;
+	font-weight: 650;
+	line-height: 1.35;
+	text-decoration: none;
+}
+
+.vendor-rfq-title:hover,
+.vendor-rfq-title:focus,
+.vendor-rfq-quotation-link:hover,
+.vendor-rfq-quotation-link:focus {
+	color: var(--primary-color);
+	text-decoration: underline;
+}
+
+.vendor-rfq-status-col {
+	text-align: right;
+}
+
+.vendor-rfq-actions {
+	margin-top: 0.5rem;
+}
+
+.vendor-rfq-quotation-link {
+	color: var(--primary-color);
+	font-size: 0.85rem;
+	text-decoration: none;
+}
+
+@media (max-width: 720px) {
+	.vendor-rfq-list-item {
+		grid-template-columns: 1fr;
+	}
+
+	.vendor-rfq-status-col {
+		text-align: left;
 	}
 }

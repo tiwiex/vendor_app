@@ -6,7 +6,62 @@ import frappe
 from frappe import _
 from frappe.utils import getdate, nowdate, get_datetime, cint
 from erpnext.accounts.party import get_party_account_currency
-from erpnext.controllers.website_list_for_contact import get_customers_suppliers
+from vendor_app.utils.supplier_portal import get_unique_supplier_for_user, validate_user_can_act_for_supplier
+
+
+def _rfq_opening_app_installed():
+	return frappe.db.exists("DocType", "RFQ Opening Settings") and frappe.db.has_column("Supplier Quotation", "submission_status")
+
+
+def _skip_committee_opening(rfq_name):
+	if not _rfq_opening_app_installed():
+		return True
+	return bool(cint(frappe.db.get_single_value("RFQ Opening Settings", "skip_supplier_quotation_opening_by_committee")))
+
+
+def _allow_multiple_supplier_quotations():
+	if not _rfq_opening_app_installed():
+		return True
+	return bool(cint(frappe.db.get_single_value("RFQ Opening Settings", "allow_multiple_supplier_quotations_from_portal")))
+
+
+def _count_supplier_rfq_quotations(supplier, rfq_name, exclude_quotation=None):
+	if not supplier or not rfq_name:
+		return 0
+	filters = {"supplier": supplier, "rfq": rfq_name, "exclude": exclude_quotation or ""}
+	return frappe.db.sql("""
+		SELECT COUNT(DISTINCT sq.name)
+		FROM `tabSupplier Quotation` sq
+		JOIN `tabSupplier Quotation Item` sqi ON sqi.parent = sq.name
+		WHERE sq.supplier = %(supplier)s
+		AND sq.docstatus < 2
+		AND sqi.request_for_quotation = %(rfq)s
+		AND (%(exclude)s = '' OR sq.name != %(exclude)s)
+	""", filters)[0][0] or 0
+
+
+def _validate_rfq_portal_submission(rfq_name, supplier, exclude_quotation=None):
+	if not rfq_name or not _rfq_opening_app_installed():
+		return
+
+	if not _allow_multiple_supplier_quotations() and _count_supplier_rfq_quotations(supplier, rfq_name, exclude_quotation):
+		frappe.throw(_("Supplier Quotation for Request for Quotation {0} already submitted").format(rfq_name))
+
+	rfq = frappe.db.get_value(
+		"Request for Quotation",
+		rfq_name,
+		["closing_date", "closing_time"],
+		as_dict=True,
+	)
+	if rfq and rfq.closing_date and rfq.closing_time:
+		closing_datetime = "{0} {1}".format(rfq.closing_date, rfq.closing_time)
+		if get_datetime() > get_datetime(closing_datetime):
+			frappe.throw(_("Submission Closing Date and Time {0} has already passed").format(closing_datetime))
+
+
+def _apply_rfq_opening_status(sq_doc, rfq_name):
+	if rfq_name and _rfq_opening_app_installed() and not _skip_committee_opening(rfq_name):
+		sq_doc.submission_status = "Pending"
 
 
 @frappe.whitelist(allow_guest=True)
@@ -23,11 +78,12 @@ def create_and_submit_quotation(quotation_data):
 		if isinstance(quotation_data, str):
 			quotation_data = json.loads(quotation_data)
 		
-		# Validate user has supplier access
-		customers, suppliers = get_customers_suppliers("Request for Quotation Supplier", frappe.session.user)
-		if not suppliers or quotation_data.get("supplier") not in suppliers:
-			frappe.throw(_("You don't have permission to create quotations for this supplier"), frappe.PermissionError)
-		
+		# Validate user has unambiguous supplier access
+		rfq_name = quotation_data.get("rfq_name")
+		supplier = quotation_data.get("supplier")
+		validate_user_can_act_for_supplier(supplier)
+		_validate_rfq_portal_submission(rfq_name, supplier)
+
 		# Get currency if not provided
 		currency = quotation_data.get("currency") or get_party_account_currency(
 			"Supplier", quotation_data.get("supplier"), quotation_data.get("company")
@@ -38,17 +94,17 @@ def create_and_submit_quotation(quotation_data):
 			"Buying Settings", None, "buying_price_list"
 		)
 		
-		# Get valid_till date from RFQ schedule_date if not provided
+		# Use the RFQ closing date as the supplier quotation validity date by default.
 		valid_till = quotation_data.get("valid_till")
 		if not valid_till and quotation_data.get("rfq_name"):
-			# Fetch schedule_date from RFQ
-			rfq_schedule_date = frappe.db.get_value(
+			rfq_dates = frappe.db.get_value(
 				"Request for Quotation",
 				quotation_data.get("rfq_name"),
-				"schedule_date"
+				["closing_date", "schedule_date"],
+				as_dict=True,
 			)
-			if rfq_schedule_date:
-				valid_till = rfq_schedule_date
+			if rfq_dates:
+				valid_till = rfq_dates.get("closing_date") or rfq_dates.get("schedule_date")
 		
 		# Fallback to today if still not set
 		if not valid_till:
@@ -57,7 +113,7 @@ def create_and_submit_quotation(quotation_data):
 		# Create Supplier Quotation document
 		sq_doc = frappe.get_doc({
 			"doctype": "Supplier Quotation",
-			"supplier": quotation_data.get("supplier"),
+			"supplier": supplier,
 			"company": quotation_data.get("company"),
 			"currency": currency,
 			"conversion_rate": 1.0,
@@ -111,6 +167,8 @@ def create_and_submit_quotation(quotation_data):
 					"uploaded_on": get_datetime()
 				})
 		
+		_apply_rfq_opening_status(sq_doc, rfq_name)
+
 		# Set missing values
 		sq_doc.flags.ignore_permissions = True
 		sq_doc.run_method("set_missing_values")
@@ -155,13 +213,10 @@ def create_draft_quotation(quotation_data):
 			"Quotation Submission Debug"
 		)
 		
-		# Validate user has supplier access
-		customers, suppliers = get_customers_suppliers("Request for Quotation Supplier", frappe.session.user)
-		if not suppliers or quotation_data.get("supplier") not in suppliers:
-			frappe.throw(_("You don't have permission to create quotations for this supplier"), frappe.PermissionError)
-		
+		# Validate user has unambiguous supplier access
 		rfq_name = quotation_data.get("rfq_name")
 		supplier = quotation_data.get("supplier")
+		validate_user_can_act_for_supplier(supplier)
 		
 		# Check if a draft quotation already exists for this RFQ and supplier
 		existing_draft = None
@@ -356,10 +411,8 @@ def update_draft_quotation(quotation_name, quotation_data):
 		# Get the quotation document
 		sq_doc = frappe.get_doc("Supplier Quotation", quotation_name)
 		
-		# Validate user has supplier access
-		customers, suppliers = get_customers_suppliers("Request for Quotation Supplier", frappe.session.user)
-		if not suppliers or sq_doc.supplier not in suppliers:
-			frappe.throw(_("You don't have permission to update this quotation"), frappe.PermissionError)
+		# Validate user has unambiguous supplier access
+		validate_user_can_act_for_supplier(sq_doc.supplier)
 		
 		# Check if it's a draft
 		if sq_doc.docstatus != 0:
@@ -454,15 +507,22 @@ def submit_draft_quotation(quotation_name):
 		# Get the quotation document
 		sq_doc = frappe.get_doc("Supplier Quotation", quotation_name)
 		
-		# Validate user has supplier access
-		customers, suppliers = get_customers_suppliers("Request for Quotation Supplier", frappe.session.user)
-		if not suppliers or sq_doc.supplier not in suppliers:
-			frappe.throw(_("You don't have permission to submit this quotation"), frappe.PermissionError)
+		# Validate user has unambiguous supplier access
+		validate_user_can_act_for_supplier(sq_doc.supplier)
 		
 		# Check if it's a draft
 		if sq_doc.docstatus != 0:
 			frappe.throw(_("Only draft quotations can be submitted"), frappe.PermissionError)
 		
+		rfq_name = None
+		for item in sq_doc.items:
+			if item.request_for_quotation:
+				rfq_name = item.request_for_quotation
+				break
+
+		_validate_rfq_portal_submission(rfq_name, sq_doc.supplier, exclude_quotation=sq_doc.name)
+		_apply_rfq_opening_status(sq_doc, rfq_name)
+
 		# Submit the quotation
 		sq_doc.flags.ignore_permissions = True
 		sq_doc.submit()
@@ -487,11 +547,9 @@ def submit_draft_quotation(quotation_name):
 def get_quotations_for_supplier():
 	"""Get all quotations for the current supplier"""
 	try:
-		customers, suppliers = get_customers_suppliers("Supplier Quotation", frappe.session.user)
-		if not suppliers:
+		supplier = get_unique_supplier_for_user()
+		if not supplier:
 			return []
-		
-		supplier = suppliers[0]
 		
 		quotations = frappe.db.sql("""
 			SELECT 
@@ -520,120 +578,9 @@ def get_quotations_for_supplier():
 
 @frappe.whitelist()
 def unseal_rfq(rfq_name):
-	"""
-	Allow a user with the 'Bid Unsealer' role to unseal an RFQ.
-	This records the user who unsealed the RFQ in a child table.
-	"""
-	if "Vendor Bid Unsealer" not in frappe.get_roles():
-		frappe.throw(_("You don't have permission to unseal RFQs"), frappe.PermissionError)
+	frappe.throw(_("RFQ opening is managed by RFQ Opening Process. Use the committee ToDo opening flow."), frappe.PermissionError)
 
-	rfq = frappe.get_doc("Request for Quotation", rfq_name)
-	user = frappe.session.user
-
-	# Check if log exists
-	if frappe.db.exists("Vendor RFQ Unseal", {"rfq": rfq_name, "user": user}):
-		return {"message": _("You have already unsealed this RFQ.")}
-
-	# Create Unseal Log
-	log = frappe.get_doc({
-		"doctype": "Vendor RFQ Unseal",
-		"rfq": rfq_name,
-		"user": user,
-		"unsealed_on": frappe.utils.now_datetime()
-	})
-	log.insert(ignore_permissions=True)
-
-	# Count total unseals
-	count = frappe.db.count("Vendor RFQ Unseal", {"rfq": rfq_name})
-	
-	# Get required count directly from DB to ensure accuracy
-	total_required = cint(frappe.db.get_value("Request for Quotation", rfq_name, "total_unsealers"))
-	if total_required < 1:
-		total_required = 1
-	
-	# Update RFQ directly (works on submitted docs)
-	frappe.db.set_value("Request for Quotation", rfq_name, "unseal_count", count)
-	
-	is_fully_unsealed = False
-	if count >= total_required:
-		frappe.db.set_value("Request for Quotation", rfq_name, {
-			"unsealed": 1, 
-			"status": "Opened",
-			"workflow_state": "Technical Opened"
-		})
-		is_fully_unsealed = True
-
-		# Update linked Supplier Quotations to 'Technical Opened'
-		linked_quotations = frappe.db.sql("""
-			SELECT DISTINCT sq.name
-			FROM `tabSupplier Quotation` sq
-			JOIN `tabSupplier Quotation Item` sqi ON sq.name = sqi.parent
-			WHERE sqi.request_for_quotation = %s
-			AND sq.docstatus = 1
-			AND (sq.workflow_state = 'Sealed' OR sq.workflow_state IS NULL)
-		""", (rfq_name,), as_dict=1)
-
-		for qt in linked_quotations:
-			frappe.db.set_value("Supplier Quotation", qt.name, "workflow_state", "Technical Opened")
-			
-			# Log the action
-			frappe.get_doc({
-				"doctype": "Comment",
-				"comment_type": "Info",
-				"reference_doctype": "Supplier Quotation",
-				"reference_name": qt.name,
-				"content": _("Workflow state changed to Technical Opened because RFQ was fully unsealed."),
-				"comment_email": user,
-				"comment_by": user
-			}).insert(ignore_permissions=True)
-	
-	# Explicit commit to ensure updates are persisted immediately
-	frappe.db.commit()
-
-	msg = _("RFQ {0} has been unsealed by you ({1}/{2}).").format(rfq.name, count, total_required)
-	if is_fully_unsealed:
-		msg += "<br>" + _("The RFQ is now fully unsealed and quotations are opened.")
-
-	return {"message": msg}
 
 @frappe.whitelist()
 def open_commercial_bid(rfq_name):
-	"""
-	Transition the RFQ and linked quotations from Technical Opened to Commercial Opened.
-	"""
-	# Check permissions (Committee or System Manager)
-	if "Vendor Bid Opening Committee" not in frappe.get_roles() and "System Manager" not in frappe.get_roles():
-		frappe.throw(_("Only the Bid Opening Committee can open commercial bids"), frappe.PermissionError)
-
-	# Update RFQ state
-	frappe.db.set_value("Request for Quotation", rfq_name, "workflow_state", "Commercial Opened")
-
-	user = frappe.session.user
-
-	# Update linked Supplier Quotations to 'Commercial Opened'
-	linked_quotations = frappe.db.sql("""
-		SELECT DISTINCT sq.name
-		FROM `tabSupplier Quotation` sq
-		JOIN `tabSupplier Quotation Item` sqi ON sq.name = sqi.parent
-		WHERE sqi.request_for_quotation = %s
-		AND sq.docstatus = 1
-		AND sq.workflow_state = 'Technical Opened'
-	""", (rfq_name,), as_dict=1)
-
-	for qt in linked_quotations:
-		frappe.db.set_value("Supplier Quotation", qt.name, "workflow_state", "Commercial Opened")
-		
-		# Log the action
-		frappe.get_doc({
-			"doctype": "Comment",
-			"comment_type": "Info",
-			"reference_doctype": "Supplier Quotation",
-			"reference_name": qt.name,
-			"content": _("Workflow state changed to Commercial Opened."),
-			"comment_email": user,
-			"comment_by": user
-		}).insert(ignore_permissions=True)
-	
-	frappe.db.commit()
-	
-	return {"message": _("Commercial Bids have been opened successfully.")}
+	frappe.throw(_("Commercial bid opening is managed by RFQ Opening Process."), frappe.PermissionError)

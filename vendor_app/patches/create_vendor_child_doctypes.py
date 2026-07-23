@@ -11,6 +11,7 @@ def execute():
 			"doctype": "DocType",
 			"name": "Vendor Supplier Quotation Technical Bid",
 			"module": "Vendor App",
+			"custom": 1,
 			"istable": 1,
 			"editable_grid": 1,
 			"fields": [
@@ -51,6 +52,7 @@ def execute():
 			"doctype": "DocType",
 			"name": "Vendor Supplier Quotation Commercial Bid",
 			"module": "Vendor App",
+			"custom": 1,
 			"istable": 1,
 			"editable_grid": 1,
 			"fields": [

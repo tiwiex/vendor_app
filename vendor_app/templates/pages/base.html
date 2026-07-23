@@ -39,19 +39,27 @@
 			box-shadow: 2px 0 10px rgba(0,0,0,0.02);
 		}
 
-		.sidebar-header {
-			height: var(--header-height);
-			display: flex;
-			align-items: center;
-			padding: 0 1.5rem;
-			border-bottom: 1px solid rgba(0,0,0,0.05);
-		}
+			.sidebar-header {
+				display: flex;
+				flex-direction: column;
+				align-items: stretch;
+				padding: 1rem 1rem 0.9rem;
+				border-bottom: 1px solid rgba(0,0,0,0.05);
+			}
 
-		.sidebar-logo {
-			max-height: 40px;
-			max-width: 100%;
-			object-fit: contain;
-		}
+			.sidebar-brand {
+				display: flex;
+				align-items: center;
+				width: 100%;
+				min-height: 52px;
+				margin-bottom: 0.8rem;
+			}
+
+			.sidebar-logo {
+				max-height: 40px;
+				max-width: 100%;
+				object-fit: contain;
+			}
 
 		.nav-menu {
 			list-style: none;
@@ -86,30 +94,38 @@
 			text-align: center;
 		}
 
-		.vendor-main-content {
-			flex: 1;
-			margin-left: var(--sidebar-width);
-			display: flex;
-			flex-direction: column;
-			min-width: 0;
-		}
-	</style>
-{% endblock %}
+			.vendor-main-content {
+				flex: 1;
+				margin-left: var(--sidebar-width);
+				display: flex;
+				flex-direction: column;
+				min-width: 0;
+			}
+
+		</style>
+	{% endblock %}
 
 {% block page_content %}
 {% set brand_logo = frappe.db.get_single_value("Vendor Settings", "brand_logo") %}
 <div class="vendor-portal-wrapper">
 	<!-- Left Sidebar -->
 	<aside class="vendor-sidebar">
-		<div class="sidebar-header">
-			<a href="/vendor_portal" style="text-decoration: none; color: inherit; display: flex; align-items: center; width: 100%;">
-				{% if brand_logo %}
-				<img src="{{ brand_logo }}" alt="Logo" class="sidebar-logo">
+			<div class="sidebar-header">
+				<a href="/vendor_portal" class="sidebar-brand" style="text-decoration: none; color: inherit;">
+					{% if brand_logo %}
+					<img src="{{ brand_logo }}" alt="Logo" class="sidebar-logo">
 				{% else %}
 				<h4 class="mb-0 fw-bold text-primary">Vendor Portal</h4>
+					{% endif %}
+				</a>
+				{% set portal_suppliers = frappe.get_all("Portal User", filters={"parenttype": "Supplier", "user": frappe.session.user}, pluck="parent") %}
+				{% if portal_suppliers %}
+				<div class="sidebar-supplier">
+					<div class="sidebar-supplier-label">Supplier</div>
+					<div class="sidebar-supplier-name">{{ portal_suppliers | join(", ") }}</div>
+				</div>
 				{% endif %}
-			</a>
-		</div>
+			</div>
 		<nav class="sidebar-nav">
 			<ul class="nav-menu">
 				<li class="nav-item">
@@ -119,7 +135,7 @@
 					</a>
 				</li>
 				<li class="nav-item">
-					<a href="/rfqs" class="nav-link {% if pathname == 'rfqs' %}active{% endif %}">
+					<a href="/rfq" class="nav-link {% if pathname in ['rfq', 'rfqs'] %}active{% endif %}">
 						<i class="fas fa-file-alt"></i>
 						<span>Request for Quotations</span>
 					</a>
@@ -134,11 +150,12 @@
 		</nav>
 	</aside>
 
-	<!-- Main Content Area -->
-	<main class="vendor-main-content">
-		<div class="content-header">
-			<div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
-				<div style="flex: 1;">
+		<!-- Main Content Area -->
+		<main class="vendor-main-content">
+				{% block top_strip %}{% endblock %}
+				<div class="content-header">
+					<div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
+					<div style="flex: 1;">
 					{% block page_header %}{% endblock %}
 				</div>
 				<div class="user-menu-container">
@@ -153,12 +170,12 @@
 							<li><a class="dropdown-item" href="/api/method/logout"><i class="fas fa-sign-out-alt me-2"></i>Logout</a></li>
 						</ul>
 					</div>
+					</div>
 				</div>
 			</div>
-		</div>
-		<div class="content-body">
-			{% block content %}{% endblock %}
-		</div>
+			<div class="content-body">
+				{% block content %}{% endblock %}
+			</div>
 	</main>
 </div>
 {% endblock %}

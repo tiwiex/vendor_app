@@ -10,10 +10,9 @@ def get_context(context):
 	context.title = _("Vendor Portal")
 	
 	# Get supplier for current user
-	from erpnext.controllers.website_list_for_contact import get_customers_suppliers
+	from vendor_app.utils.supplier_portal import get_unique_supplier_for_user
 	
-	customers, suppliers = get_customers_suppliers("Request for Quotation Supplier", frappe.session.user)
-	supplier = suppliers[0] if suppliers else None
+	supplier = get_unique_supplier_for_user()
 	
 	context.supplier = supplier
 	
