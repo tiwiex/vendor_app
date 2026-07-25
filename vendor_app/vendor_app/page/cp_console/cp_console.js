@@ -1,0 +1,1355 @@
+frappe.pages["cp-console"].on_page_load = function(wrapper) {
+	const page = frappe.ui.make_app_page({
+		parent: wrapper,
+		title: __("C&P Console"),
+		single_column: true,
+	});
+	wrapper.cp_console = new CPConsole(wrapper, page);
+};
+
+frappe.pages["cp-console"].on_page_show = function(wrapper) {
+	if (wrapper.cp_console) {
+		wrapper.cp_console.start_auto_refresh();
+		wrapper.cp_console.refresh();
+	}
+};
+
+frappe.pages["cp-console"].on_page_hide = function(wrapper) {
+	if (wrapper.cp_console) wrapper.cp_console.stop_auto_refresh();
+};
+
+class CPConsole {
+	constructor(wrapper, page) {
+		this.wrapper = $(wrapper);
+		this.page = page;
+		this.company = frappe.defaults.get_user_default("Company") || "";
+		this.currentView = this.get_saved_view() || "dashboard";
+		this.searchText = "";
+		this.onlySwitchSuppliers = false;
+		this.data = null;
+		this.supplierPayload = null;
+		this.supplierLoadInFlight = false;
+		this.autoRefreshTimers = {};
+		this.autoRefreshInterval = null;
+		this.realtimeBound = false;
+		this.views = this.get_views();
+		this.render();
+		this.bind_events();
+		this.bind_realtime_events();
+		this.start_auto_refresh();
+		this.refresh();
+	}
+
+	get_views() {
+		return [
+			{ key: "dashboard", group: "Overview", label: __("Dashboard") },
+			{ key: "rfqs", group: "Procurement", label: __("RFQs"), route: ["List", "Request for Quotation"] },
+			{ key: "supplier-quotations", group: "Procurement", label: __("Supplier Quotations"), route: ["List", "Supplier Quotation"] },
+			{ key: "suppliers", group: "Vendors", label: __("Suppliers"), route: ["List", "Supplier"] },
+			{ key: "committee", group: "Bid Opening", label: __("Committees"), route: ["List", "Committee"] },
+			{ key: "todos", group: "Bid Opening", label: __("Opening Tasks"), route: ["List", "ToDo"] },
+			{ key: "settings", group: "Setup", label: __("Setup Hub"), permission_key: "settings" },
+			{ key: "setup-rfq", group: "Setup", label: __("RFQ Opening Settings"), permission_key: "settings", modal: { type: "form", doctype: "RFQ Opening Settings", name: "RFQ Opening Settings" } },
+			{ key: "setup-vendor", group: "Setup", label: __("Vendor Settings"), permission_key: "settings", modal: { type: "form", doctype: "Vendor Settings", name: "Vendor Settings" } },
+			{ key: "setup-committees", group: "Setup", label: __("Committees"), permission_key: "committee", modal: { type: "list", doctype: "Committee" } },
+			{ key: "setup-suppliers", group: "Setup", label: __("Supplier Master"), permission_key: "suppliers", modal: { type: "list", doctype: "Supplier" } },
+		];
+	}
+
+	get_allowed_views() {
+		if (!this.data || !this.data.view_permissions) return this.views;
+		return this.views.filter((view) => this.can_view(view.key));
+	}
+
+	can_view(key) {
+		if (!this.data || !this.data.view_permissions) return true;
+		const permission = this.get_view_permission(key);
+		return !!(permission && permission.can_view);
+	}
+
+	can_action(key, action) {
+		if (!this.data || !this.data.view_permissions) return false;
+		const permission = this.get_view_permission(key) || {};
+		return !!(permission.can_view && permission[action]);
+	}
+
+	get_view_permission(key) {
+		const view = this.views.find((item) => item.key === key);
+		const permissionKey = (view && view.permission_key) || key;
+		return this.data && this.data.view_permissions ? this.data.view_permissions[permissionKey] : null;
+	}
+
+	get_storage_key() {
+		return `cp_console:last_view:${frappe.session.user || "guest"}`;
+	}
+
+	get_saved_view() {
+		try {
+			return window.localStorage.getItem(this.get_storage_key());
+		} catch (error) {
+			return null;
+		}
+	}
+
+	save_view() {
+		try {
+			window.localStorage.setItem(this.get_storage_key(), this.currentView);
+		} catch (error) {}
+	}
+
+	render() {
+		this.page.clear_primary_action();
+		this.page.set_primary_action(__("Refresh"), () => this.refresh({ force: true }));
+		this.page.add_inner_button(__("Supplier Portal"), () => this.open_url("/rfqs"));
+		this.page.page_form.addClass("hide");
+
+		$(this.page.body).html(`
+			<div class="cp-console-page">
+				<aside class="cp-console-sidebar">
+					<div class="cp-console-brand">
+						<div class="cp-console-kicker">${__("Vendor Management")}</div>
+						<div class="cp-console-title">${__("C&P Console")}</div>
+					</div>
+					<div class="cp-console-status">
+						<div class="cp-console-status-title">${this.escape(this.company || __("Current Company"))}</div>
+						<div class="cp-console-status-row"><span>${__("Mode")}</span><strong>${__("Procurement")}</strong></div>
+						<div class="cp-console-status-row"><span>${__("Updated")}</span><strong class="cp-console-updated">-</strong></div>
+					</div>
+					<div class="cp-console-nav-title">${__("Navigation")}</div>
+					<div class="cp-console-nav-groups">${this.render_nav()}</div>
+				</aside>
+				<main class="cp-console-main">
+					<div class="cp-console-topbar">
+						<div>
+							<h2 class="cp-console-view-title"></h2>
+							<p class="cp-console-view-subtitle"></p>
+						</div>
+						<div class="cp-console-toolbar">
+							<input class="form-control cp-console-search" type="search" placeholder="${__("Search current view")}">
+							<label class="cp-console-toolbar-check cp-console-switch-suppliers-filter hide">
+								<input type="checkbox" class="cp-console-only-switch-suppliers">
+								<span>${__("With switch access")}</span>
+							</label>
+							<button class="btn btn-primary cp-console-new-rfq hide" type="button">${__("New RFQ")}</button>
+							<button class="btn btn-primary cp-console-new-supplier hide" type="button">${__("New Supplier")}</button>
+							<button class="btn btn-default cp-console-switch-user hide" type="button">${__("Switch User")}</button>
+							<button class="btn btn-default cp-console-open-full" type="button">${__("Open List")}</button>
+							<button class="btn btn-default cp-console-refresh" type="button">${__("Refresh")}</button>
+						</div>
+					</div>
+					<section class="cp-console-content"></section>
+				</main>
+			</div>
+		`);
+		this.render_current_view();
+	}
+
+	render_nav() {
+		const groups = [];
+		this.get_allowed_views().forEach((view) => {
+			let group = groups.find((item) => item.label === view.group);
+			if (!group) {
+				group = { label: view.group, items: [] };
+				groups.push(group);
+			}
+			group.items.push(view);
+		});
+		return groups.map((group) => `
+			<div class="cp-console-nav-group">
+				<div class="cp-console-nav-group-title">${this.escape(group.label)}</div>
+				<div class="cp-console-nav-items">
+					${group.items.map((view) => `<button class="cp-console-nav-item ${view.key === this.currentView ? "is-active" : ""}" type="button" data-view="${this.escape(view.key)}">${this.escape(view.label)}</button>`).join("")}
+				</div>
+			</div>
+		`).join("");
+	}
+
+	bind_events() {
+		this.wrapper.on("click", ".cp-console-nav-item", (event) => {
+			const viewKey = $(event.currentTarget).data("view");
+			const view = this.views.find((item) => item.key === viewKey);
+			if (view && view.modal) {
+				this.open_setup_modal(view);
+				return;
+			}
+			this.currentView = viewKey;
+			this.save_view();
+			this.render_current_view();
+		});
+		this.wrapper.on("click", ".cp-console-refresh", () => this.refresh({ force: true }));
+		this.wrapper.on("click", ".cp-console-load-more-suppliers", () => this.load_more_suppliers());
+		this.wrapper.on("scroll", ".cp-console-table-wrap", frappe.utils.debounce((event) => this.maybe_auto_load_more_suppliers(event.currentTarget), 120));
+		this.wrapper.on("click", ".cp-console-new-rfq", () => this.open_new_rfq());
+		this.wrapper.on("click", ".cp-console-new-supplier", () => this.open_new_supplier());
+		this.wrapper.on("click", ".cp-console-switch-user", () => this.open_switch_user_dialog());
+		this.wrapper.on("change", ".cp-console-only-switch-suppliers", (event) => {
+			this.onlySwitchSuppliers = $(event.currentTarget).is(":checked");
+			if (this.currentView === "suppliers") this.load_suppliers({ reset: true });
+		});
+		this.wrapper.on("click", ".cp-console-open-full", () => this.open_current_route());
+		this.wrapper.on("click", "[data-modal]", (event) => {
+			const $target = $(event.currentTarget);
+			this.open_modal($target.data("modal"), $target.data("name"));
+		});
+		this.wrapper.on("click", "[data-form-modal]", (event) => {
+			const $target = $(event.currentTarget);
+			this.open_backend_form_modal($target.data("form-modal"), $target.data("name"));
+		});
+		this.wrapper.on("click", "[data-list-modal]", (event) => {
+			this.open_backend_list_modal($(event.currentTarget).data("list-modal"));
+		});
+		this.wrapper.on("click", "[data-committee-setup]", (event) => this.open_committee_setup_dialog($(event.currentTarget).data("committee-setup")));
+		this.wrapper.on("click", "[data-supplier-portal-setup]", (event) => this.open_supplier_portal_setup_dialog($(event.currentTarget).data("supplier-portal-setup")));
+		this.wrapper.on("click", ".cp-console-new-committee", () => this.open_new_committee_dialog());
+		this.wrapper.on("click", "[data-summary]", (event) => this.open_summary_modal($(event.currentTarget).data("summary")));
+		this.wrapper.on("click", ".cp-console-open-bid", (event) => this.handle_open_bid_action(event));
+		this.wrapper.on("input", ".cp-console-search", frappe.utils.debounce((event) => {
+			this.searchText = ($(event.currentTarget).val() || "").toLowerCase();
+			if (this.currentView === "suppliers") {
+				this.load_suppliers({ reset: true });
+				return;
+			}
+			this.render_current_view();
+		}, 180));
+		this.wrapper.on("click", "[data-route]", (event) => this.open_route_string($(event.currentTarget).data("route")));
+	}
+
+	bind_realtime_events() {
+		if (this.realtimeBound || !(frappe.realtime && frappe.realtime.on)) return;
+		this.realtimeBound = true;
+
+		["doc_update", "list_update"].forEach((eventName) => {
+			frappe.realtime.on(eventName, (payload) => this.handle_realtime_update(payload));
+		});
+	}
+
+	handle_realtime_update(payload = {}) {
+		const doctype = this.get_realtime_doctype(payload);
+		if (!doctype) return;
+
+		const supplierDoctypes = ["Supplier", "Portal User", "User"];
+		const consoleDoctypes = [
+			"Request for Quotation",
+			"Supplier Quotation",
+			"Committee",
+			"ToDo",
+			"RFQ Opening Settings",
+			"Vendor Settings",
+		];
+
+		if (supplierDoctypes.includes(doctype)) {
+			this.schedule_auto_refresh("suppliers", () => {
+				if (this.currentView === "suppliers") {
+					this.load_suppliers({ reset: true, silent: true });
+				} else {
+					this.refresh({ silent: true });
+				}
+			});
+			return;
+		}
+
+		if (consoleDoctypes.includes(doctype)) {
+			this.schedule_auto_refresh("console", () => this.refresh({ silent: true }));
+		}
+	}
+
+	get_realtime_doctype(payload = {}) {
+		return payload.doctype
+			|| payload.doc_type
+			|| payload.reference_doctype
+			|| (payload.doc && payload.doc.doctype)
+			|| (payload.message && payload.message.doctype)
+			|| "";
+	}
+
+	schedule_auto_refresh(key, callback) {
+		clearTimeout(this.autoRefreshTimers[key]);
+		this.autoRefreshTimers[key] = setTimeout(() => {
+			delete this.autoRefreshTimers[key];
+			callback();
+		}, 750);
+	}
+
+	start_auto_refresh() {
+		if (this.autoRefreshInterval) return;
+		this.autoRefreshInterval = setInterval(() => this.run_auto_refresh(), 10000);
+	}
+
+	stop_auto_refresh() {
+		if (!this.autoRefreshInterval) return;
+		clearInterval(this.autoRefreshInterval);
+		this.autoRefreshInterval = null;
+	}
+
+	run_auto_refresh() {
+		if (document.hidden || !this.data) return;
+		const view = this.views.find((item) => item.key === this.currentView);
+		if (view && view.modal) return;
+
+		if (this.currentView === "suppliers") {
+			this.load_suppliers({ reset: true, silent: true });
+			return;
+		}
+
+		const activeViews = ["dashboard", "rfqs", "supplier-quotations", "committee", "todos", "settings"];
+		if (activeViews.includes(this.currentView)) {
+			this.refresh({ silent: true });
+		}
+	}
+
+	refresh(options = {}) {
+		if (!options.silent) {
+			this.wrapper.find(".cp-console-content").html(`<div class="cp-console-loading">${__("Loading procurement data...")}</div>`);
+		}
+		frappe.call({
+			method: "vendor_app.api.console.get_console_data",
+			args: { company: this.company },
+			callback: (r) => {
+				this.data = r.message || {};
+				this.supplierPayload = this.data.supplier_pagination || { rows: this.data.recent_suppliers || [], has_more: false, next_start: (this.data.recent_suppliers || []).length };
+				this.wrapper.find(".cp-console-new-rfq").toggleClass("hide", !this.data.can_create_rfq);
+				this.wrapper.find(".cp-console-switch-user").toggleClass("hide", !this.data.can_switch_user);
+				this.wrapper.find(".cp-console-updated").text((frappe.datetime.now_datetime && frappe.datetime.now_datetime()) || frappe.datetime.nowdate());
+				this.wrapper.find(".cp-console-nav-groups").html(this.render_nav());
+				if (!this.can_view(this.currentView)) {
+					const firstView = this.get_allowed_views()[0];
+					this.currentView = firstView ? firstView.key : "dashboard";
+				}
+				this.render_current_view();
+			},
+			error: () => {
+				this.wrapper.find(".cp-console-content").html(`<div class="cp-console-empty text-danger">${__("Unable to load vendor console data.")}</div>`);
+			},
+		});
+	}
+
+	render_current_view() {
+		this.wrapper.find(".cp-console-nav-item").removeClass("is-active");
+		this.wrapper.find(`.cp-console-nav-item[data-view='${this.currentView}']`).addClass("is-active");
+		if (this.data && !this.can_view(this.currentView)) {
+			const firstView = this.get_allowed_views()[0];
+			if (!firstView) {
+				this.set_content(`<div class="cp-console-empty text-muted">${__("No C&P Console views are available for your roles.")}</div>`);
+				return;
+			}
+			this.currentView = firstView.key;
+		}
+		const view = this.views.find((item) => item.key === this.currentView) || this.views[0];
+		this.wrapper.find(".cp-console-view-title").text(view.label);
+		this.wrapper.find(".cp-console-view-subtitle").text(this.get_subtitle(view.key));
+		this.wrapper.find(".cp-console-open-full").toggleClass("hide", !view.route);
+		this.wrapper.find(".cp-console-new-rfq").toggleClass("hide", !(this.data && view.key === "rfqs" && this.data.can_create_rfq));
+		this.wrapper.find(".cp-console-new-supplier").toggleClass("hide", !(this.data && view.key === "suppliers" && this.can_action("suppliers", "allow_create")));
+		this.wrapper.find(".cp-console-switch-suppliers-filter").toggleClass("hide", view.key !== "suppliers");
+		this.wrapper.find(".cp-console-only-switch-suppliers").prop("checked", !!this.onlySwitchSuppliers);
+		if (!this.data) return;
+		if (view.key === "dashboard") return this.render_dashboard();
+		if (view.key === "rfqs") return this.render_table(this.get_filtered(this.data.recent_rfqs || []), this.rfq_columns());
+		if (view.key === "supplier-quotations") return this.render_table(this.get_filtered(this.data.recent_supplier_quotations || []), this.sq_columns());
+		if (view.key === "suppliers") return this.render_suppliers_view();
+		if (view.key === "committee") return this.render_committees_view();
+		if (view.key === "todos") return this.render_table(this.get_filtered(this.data.my_opening_tasks || []), this.todo_columns());
+		this.render_setup();
+	}
+
+	get_subtitle(key) {
+		const map = {
+			dashboard: __("RFQ pipeline, sealed bids, opening work, and vendor activity."),
+			rfqs: __("Recent Request for Quotation records and bid-opening state."),
+			"supplier-quotations": __("Recent supplier responses and sealed/opened status."),
+			suppliers: __("Recently updated supplier records."),
+			committee: __("Create and maintain bid-opening committees and member counts."),
+			todos: __("Your assigned bid-opening actions."),
+			settings: __("Open setup records without leaving the C&P Console."),
+			"setup-rfq": __("Open RFQ opening rules and bid process settings in a modal."),
+			"setup-vendor": __("Open C&P permissions, user role access, portal copy, and notifications in a modal."),
+			"setup-committees": __("Open committee records in a modal list."),
+			"setup-suppliers": __("Open supplier master records in a modal list."),
+		};
+		return map[key] || "";
+	}
+
+	render_dashboard() {
+		const summary = this.data.summary || {};
+		const cards = [
+			["submitted-rfqs", __("Submitted RFQs"), summary.submitted_rfqs || 0, __("Active procurement documents")],
+			["due-opening", __("Due for Opening"), summary.rfqs_due_for_opening || 0, __("Closed RFQs awaiting committee action")],
+			["sealed-quotations", __("Sealed Quotations"), summary.sealed_supplier_quotations || 0, __("Submitted bids still protected")],
+			["technical-opened", __("Technical Opened"), summary.technical_opened_quotations || 0, __("Commercial values remain sealed")],
+			["commercial-opened", __("Commercial Opened"), summary.commercial_opened_quotations || 0, __("Ready for comparison and evaluation")],
+			["suppliers", __("Suppliers"), summary.suppliers || 0, __("Supplier master records")],
+		];
+		this.set_content(`
+			<div class="cp-console-dashboard">
+				<div class="cp-console-cards">
+					${cards.map(([key, label, value, detail]) => `<button class="cp-console-card" type="button" data-summary="${this.escape(key)}"><span>${this.escape(label)}</span><strong>${this.int(value)}</strong><em>${this.escape(detail)}</em></button>`).join("")}
+				</div>
+				<div class="cp-console-grid two">
+					<section class="cp-console-panel">
+						<div class="cp-console-panel-head"><strong>${__("RFQ Pipeline")}</strong><button class="btn btn-xs btn-default" data-summary="submitted-rfqs">${__("View")}</button></div>
+						${this.render_mini_rfqs(this.data.recent_rfqs || [])}
+					</section>
+					<section class="cp-console-panel">
+						<div class="cp-console-panel-head"><strong>${__("Opening Tasks")}</strong><button class="btn btn-xs btn-default" data-summary="opening-tasks">${__("View")}</button></div>
+						${this.render_mini_tasks((this.data.my_opening_tasks || []).length ? this.data.my_opening_tasks : (this.data.committee_tasks || []))}
+					</section>
+				</div>
+			</div>
+		`);
+	}
+
+	render_mini_rfqs(rows) {
+		if (!rows.length) return `<div class="cp-console-empty">${__("No recent RFQs found.")}</div>`;
+		return `<div class="cp-console-mini-list">${rows.slice(0, 6).map((row) => `
+			<button type="button" data-modal="rfq" data-name="${this.escape(row.name)}">
+				<span><strong>${this.escape(row.title || row.name)}</strong><em>${this.escape(row.name)}</em></span>
+				${this.status_pill(row.bid_status_label, row.bid_status_color)}
+			</button>
+		`).join("")}</div>`;
+	}
+
+	render_mini_tasks(rows) {
+		if (!rows.length) return `<div class="cp-console-empty">${__("No open bid-opening task assigned to you.")}</div>`;
+		return `<div class="cp-console-mini-list">${rows.slice(0, 6).map((row) => `
+			<button type="button" data-modal="todo" data-name="${this.escape(row.name)}">
+				<span><strong>${this.escape(row.reference_name || row.name)}</strong><em>${this.escape(row.date || "")}</em></span>
+				${this.status_pill(this.opening_action_label(row.status), row.status === "Closed" ? "green" : "blue")}
+			</button>
+		`).join("")}</div>`;
+	}
+
+	render_table(rows, columns) {
+		if (!rows.length) {
+			this.set_content(`<div class="cp-console-empty">${__("No records found for this view.")}</div>`);
+			return;
+		}
+		this.set_content(`
+			<div class="cp-console-table-legend">
+				<span><i class="cp-console-legend-dot is-primary-email"></i>${__("Primary email account")}</span>
+				<span><i class="cp-console-legend-dot is-portal-email"></i>${__("Portal user account")}</span>
+				<span><i class="cp-console-legend-dot is-switch-user"></i>${__("Switch-enabled login")}</span>
+			</div>
+			<div class="cp-console-table-wrap">
+				<table class="table table-bordered cp-console-table">
+					<thead><tr>${columns.map((col) => `<th>${this.escape(col.label)}</th>`).join("")}</tr></thead>
+					<tbody>${rows.map((row) => `<tr>${columns.map((col) => `<td>${col.render ? col.render(row) : this.escape(row[col.key] || "")}</td>`).join("")}</tr>`).join("")}</tbody>
+				</table>
+			</div>
+		`);
+	}
+
+	render_suppliers_view() {
+		const payload = this.supplierPayload || { rows: this.data.recent_suppliers || [], has_more: false };
+		const rows = payload.rows || [];
+		if (!rows.length) {
+			let emptyMessage = this.searchText ? __("No suppliers found for this search.") : __("No suppliers found.");
+			if (this.onlySwitchSuppliers) emptyMessage = __("No suppliers with switch-enabled portal users found.");
+			this.set_content(`<div class="cp-console-empty">${emptyMessage}</div>`);
+			return;
+		}
+		const columns = this.supplier_columns();
+		this.set_content(`
+			<div class="cp-console-table-wrap">
+				<table class="table table-bordered cp-console-table">
+					<thead><tr>${columns.map((col) => `<th>${this.escape(col.label)}</th>`).join("")}</tr></thead>
+					<tbody>${rows.map((row) => `<tr>${columns.map((col) => `<td>${col.render ? col.render(row) : this.escape(row[col.key] || "")}</td>`).join("")}</tr>`).join("")}</tbody>
+				</table>
+			</div>
+			${this.render_supplier_pager(payload)}
+		`);
+	}
+
+	render_supplier_pager(payload = {}) {
+		const loaded = (payload.rows || []).length;
+		if (!payload.has_more) {
+			return `<div class="cp-console-load-more-row"><span>${__("{0} suppliers loaded", [this.int(loaded)])}</span></div>`;
+		}
+		return `<div class="cp-console-load-more-row">
+			<button class="btn btn-default cp-console-load-more-suppliers" type="button">${__("Load More")}</button>
+			<span>${__("Showing {0} suppliers", [this.int(loaded)])}</span>
+		</div>`;
+	}
+
+	load_more_suppliers() {
+		const payload = this.supplierPayload || {};
+		if (!payload.has_more || this.supplierLoadInFlight) return;
+		this.load_suppliers({ start: payload.next_start || (payload.rows || []).length, append: true });
+	}
+
+	maybe_auto_load_more_suppliers(tableWrap) {
+		if (this.currentView !== "suppliers") return;
+		const payload = this.supplierPayload || {};
+		if (!payload.has_more || this.supplierLoadInFlight) return;
+		const node = tableWrap;
+		if (!node || node.scrollHeight <= node.clientHeight) return;
+		const distanceFromBottom = node.scrollHeight - node.scrollTop - node.clientHeight;
+		if (distanceFromBottom > 180) return;
+		this.load_more_suppliers();
+	}
+
+	load_suppliers({ start = 0, append = false, reset = false, silent = false } = {}) {
+		if (this.supplierLoadInFlight) return;
+		this.supplierLoadInFlight = true;
+		if (!append && !silent) {
+			this.wrapper.find(".cp-console-content").html(`<div class="cp-console-loading">${__("Loading suppliers...")}</div>`);
+		} else if (append) {
+			this.wrapper.find(".cp-console-load-more-suppliers").prop("disabled", true).text(__("Loading..."));
+		}
+		frappe.call({
+			method: "vendor_app.api.console.get_suppliers",
+			args: { search: this.searchText || "", limit_start: reset ? 0 : start, limit: 50, only_switch_users: this.onlySwitchSuppliers ? 1 : 0 },
+			callback: (r) => {
+				const payload = r.message || { rows: [], has_more: false };
+				if (append) {
+					const existingRows = (this.supplierPayload && this.supplierPayload.rows) || [];
+					const seen = new Set(existingRows.map((row) => row.name));
+					payload.rows = existingRows.concat((payload.rows || []).filter((row) => !seen.has(row.name)));
+					payload.limit_start = 0;
+				}
+				this.supplierPayload = payload;
+				this.data = this.data || {};
+				this.data.recent_suppliers = payload.rows || [];
+				this.supplierLoadInFlight = false;
+				this.render_suppliers_view();
+			},
+			error: () => {
+				this.supplierLoadInFlight = false;
+				this.wrapper.find(".cp-console-content").html(`<div class="cp-console-empty text-danger">${__("Unable to load suppliers.")}</div>`);
+			},
+		});
+	}
+
+	rfq_columns() {
+		return [
+			{ label: __("RFQ"), render: (row) => `<button class="btn btn-xs btn-default" data-modal="rfq" data-name="${this.escape(row.name)}">${this.escape(row.name)}</button>` },
+			{ label: __("Title"), key: "title" },
+			{ label: __("Closing"), render: (row) => this.escape(`${row.closing_date || ""} ${row.closing_time || ""}`.trim()) },
+			{ label: __("Status"), render: (row) => this.status_pill(row.bid_status_label, row.bid_status_color) },
+			{ label: __("Suppliers"), key: "supplier_count" },
+		];
+	}
+
+	sq_columns() {
+		return [
+			{ label: __("Quotation"), render: (row) => `<button class="btn btn-xs btn-default" data-modal="supplier-quotation" data-name="${this.escape(row.name)}">${this.escape(row.name)}</button>` },
+			{ label: __("Supplier"), key: "supplier" },
+			{ label: __("RFQ"), key: "request_for_quotation" },
+			{ label: __("Bid Status"), render: (row) => this.status_pill(row.submission_status || row.status, row.status_color || "gray") },
+			{ label: __("Total"), render: (row) => this.can_show_quotation_total(row) ? this.money(row.grand_total, row.currency) : this.status_pill(__("Commercial Sealed"), "orange") },
+		];
+	}
+
+	supplier_columns() {
+		return [
+			{ label: __("Supplier"), render: (row) => `<button class="btn btn-xs btn-default" data-modal="supplier" data-name="${this.escape(row.name)}">${this.escape(row.supplier_name || row.name)}</button>` },
+			{ label: __("Group"), key: "supplier_group" },
+			{ label: __("Country"), key: "country" },
+			{ label: __("Portal Users"), render: (row) => this.render_supplier_portal_action(row) },
+			{ label: __("Updated"), render: (row) => this.relative_time(row.modified) },
+		];
+	}
+
+	render_supplier_portal_action(row) {
+		const users = row.portal_users || [];
+		const canManage = this.data && this.data.can_manage_setup && this.can_action("suppliers", "allow_manage");
+		if (users.length) {
+			const primaryEmail = (row.primary_email || "").toLowerCase();
+			return `<div class="cp-console-portal-users">
+				${users.map((user) => this.render_supplier_portal_user_pill(user, primaryEmail)).join("")}
+				${canManage ? `<button class="btn btn-xs btn-default" data-supplier-portal-setup="${this.escape(row.name || "")}">${__("Manage")}</button>` : ""}
+			</div>`;
+		}
+		if (!canManage) {
+			return this.status_pill(__("No Portal User"), "red");
+		}
+		return `<button class="btn btn-xs btn-danger" data-supplier-portal-setup="${this.escape(row.name || "")}">${__("Manage Portal User")}</button>`;
+	}
+
+	render_supplier_portal_user_pill(portalUser, primaryEmail) {
+		const user = typeof portalUser === "string" ? portalUser : portalUser.user;
+		const canSwitch = typeof portalUser === "object" && !!portalUser.can_switch;
+		const isPrimary = primaryEmail && String(user || "").toLowerCase() === primaryEmail;
+		const classes = ["cp-console-portal-user-pill"];
+		if (isPrimary) classes.push("is-primary");
+		if (canSwitch) classes.push("can-switch");
+		return `<button class="${classes.join(" ")}" type="button" data-form-modal="User" data-name="${this.escape(user)}">${this.escape(user)}${canSwitch ? `<span class="cp-console-switch-user-badge">${__("Switch")}</span>` : ""}</button>`;
+	}
+
+	relative_time(value) {
+		if (!value) return "";
+		if (frappe.datetime && frappe.datetime.prettyDate) {
+			return this.escape(frappe.datetime.prettyDate(value));
+		}
+		if (window.moment) {
+			return this.escape(moment(value).fromNow());
+		}
+		return this.escape(value);
+	}
+
+	committee_columns() {
+		return [
+			{ label: __("Committee"), render: (row) => `<button class="btn btn-xs btn-default" data-committee-setup="${this.escape(row.name)}">${this.escape(row.committee_name || row.name)}</button>` },
+			{ label: __("Members"), key: "member_count" },
+			{ label: __("Required"), key: "minimum_no_of_members_needed_to_open" },
+			{ label: __("Status"), render: (row) => this.status_pill(row.disabled ? __("Disabled") : __("Enabled"), row.disabled ? "gray" : "green") },
+			{ label: __("Action"), render: (row) => `<button class="btn btn-xs btn-default" data-committee-setup="${this.escape(row.name)}">${__("Manage")}</button>` },
+		];
+	}
+
+	todo_columns() {
+		return [
+			{ label: __("RFQ"), render: (row) => `<button class="btn btn-xs btn-default" data-modal="todo" data-name="${this.escape(row.name)}">${this.escape(row.reference_name || "")}</button>` },
+			{ label: __("Assigned To"), key: "allocated_to" },
+			{ label: __("Action"), render: (row) => this.render_opening_task_action(row) },
+			{ label: __("Due"), render: (row) => this.escape(`${row.closing_date || row.date || ""} ${row.closing_time || row.due_time || ""}`.trim()) },
+		];
+	}
+
+	render_opening_task_action(row) {
+		const stage = row.opening_stage || "technical";
+		if (stage === "complete") {
+			return this.status_pill(__("Opening Complete"), "green");
+		}
+		if (row.status !== "Open") {
+			return this.status_pill(this.opening_action_label(row.status), "green");
+		}
+		if (!["technical", "commercial"].includes(stage)) {
+			return this.status_pill(this.opening_action_label(row.status), "blue");
+		}
+		const label = stage === "technical" ? __("Open Technical Bid") : __("Open Commercial Bid");
+		return `<button class="btn btn-xs btn-primary cp-console-open-bid" type="button" data-rfq="${this.escape(row.reference_name)}" data-stage="${this.escape(stage)}" data-todo="${this.escape(row.name)}">${this.escape(label)}</button>`;
+	}
+
+	render_committees_view() {
+		const rows = this.get_filtered(this.data.committees || []);
+		const action = this.data.can_manage_setup && this.can_action("committee", "allow_manage") ? `<div class="cp-console-view-actions"><button class="btn btn-primary btn-sm cp-console-new-committee" type="button">${__("New Committee")}</button></div>` : "";
+		if (!rows.length) {
+			this.set_content(`${action}<div class="cp-console-empty">${__("No committees found.")}</div>`);
+			return;
+		}
+		this.set_content(`${action}<div class="cp-console-table-wrap"><table class="table table-bordered cp-console-table"><thead><tr>${this.committee_columns().map((col) => `<th>${this.escape(col.label)}</th>`).join("")}</tr></thead><tbody>${rows.map((row) => `<tr>${this.committee_columns().map((col) => `<td>${col.render ? col.render(row) : this.escape(row[col.key] || "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
+	}
+
+	render_setup() {
+		this.set_content(`
+			<div class="cp-console-setup">
+				<button class="cp-console-action" data-form-modal="RFQ Opening Settings" data-name="RFQ Opening Settings"><strong>${__("RFQ Opening Settings")}</strong><span>${__("Committee opening behavior, quote rules, and bid process settings.")}</span></button>
+				<button class="cp-console-action" data-form-modal="Vendor Settings" data-name="Vendor Settings"><strong>${__("Vendor Settings")}</strong><span>${__("C&P console permissions, user role access, supplier portal copy, and notification settings.")}</span></button>
+				<button class="cp-console-action" data-list-modal="Committee"><strong>${__("Committees")}</strong><span>${__("Maintain bid-opening committees and required member counts.")}</span></button>
+				<button class="cp-console-action" data-list-modal="Supplier"><strong>${__("Supplier Master")}</strong><span>${__("Maintain vendor records and portal-user mapping.")}</span></button>
+			</div>
+		`);
+	}
+
+	open_setup_modal(view) {
+		if (!view || !view.modal) return;
+		const modal = view.modal;
+		if (modal.type === "list") {
+			this.open_backend_list_modal(modal.doctype);
+			return;
+		}
+		this.open_backend_form_modal(modal.doctype, modal.name);
+	}
+
+
+
+	open_new_rfq() {
+		if (this.data && !this.data.can_create_rfq) {
+			frappe.msgprint({ message: __("You do not have permission to create Request for Quotation."), indicator: "red" });
+			return;
+		}
+		this.open_backend_form_modal("Request for Quotation", null, null, { isNew: true });
+	}
+
+	open_new_supplier() {
+		if (!(this.data && this.can_action("suppliers", "allow_create"))) {
+			frappe.msgprint({ message: __("You do not have permission to create Supplier records."), indicator: "red" });
+			return;
+		}
+		this.open_backend_form_modal("Supplier", null, null, { isNew: true });
+	}
+
+	open_switch_user_dialog() {
+		if (!this.data || !this.data.can_switch_user) return;
+		const dialog = new frappe.ui.Dialog({
+			title: __("Switch User for Testing"),
+			fields: [
+				{ fieldtype: "Data", fieldname: "search", label: __("Search User"), onchange: () => loadUsers() },
+				{ fieldtype: "HTML", fieldname: "switch_filter" },
+				{ fieldtype: "Select", fieldname: "user", label: __("User"), reqd: 1, options: "" },
+				{ fieldtype: "Small Text", fieldname: "reason", label: __("Reason"), default: __("C&P Console access testing") },
+				{ fieldtype: "HTML", fieldname: "help" },
+			],
+			primary_action_label: __("Switch"),
+			primary_action: (values) => {
+				if (!values.user || values.user === "None" || values.user === "Guest") {
+					frappe.msgprint({ message: __("Select a valid enabled user before switching."), indicator: "red" });
+					return;
+				}
+				frappe.call({
+					method: "vendor_app.api.console.switch_console_user",
+					args: { user: values.user, reason: values.reason },
+					freeze: true,
+					freeze_message: __("Switching user..."),
+					callback: () => window.location.reload(),
+				});
+			},
+		});
+		const loadUsers = frappe.utils.debounce(() => {
+			const onlySwitchUsers = dialog.$wrapper.find(".cp-console-only-switch-users").is(":checked") ? 1 : 0;
+			frappe.call({
+				method: "vendor_app.api.console.get_switchable_users",
+				args: { search: dialog.get_value("search") || "", limit: 30, only_switch_users: onlySwitchUsers },
+				callback: (r) => {
+					const options = (r.message || []).map((user) => ({
+						label: `${user.full_name || user.name} (${user.name}) - ${user.user_type || ""}`,
+						value: user.name,
+					}));
+					dialog.set_df_property("user", "options", options.length ? options : [{ label: __("No users found"), value: "" }]);
+					if (options.length && !dialog.get_value("user")) dialog.set_value("user", options[0].value);
+				},
+			});
+		}, 200);
+		dialog.show();
+		dialog.fields_dict.switch_filter.$wrapper.html(`
+			<label class="cp-console-switch-filter">
+				<input type="checkbox" class="cp-console-only-switch-users">
+				<span>${__("Only users with switch access")}</span>
+			</label>
+		`);
+		dialog.fields_dict.help.$wrapper.html(`<div class="text-muted small">${__("This creates an impersonated session for testing role visibility. Use the normal logout / impersonation controls to return.")}</div>`);
+		dialog.$wrapper.on("change.cp-console-switch", ".cp-console-only-switch-users", () => {
+			dialog.set_value("user", "");
+			loadUsers();
+		});
+		loadUsers();
+	}
+
+	open_summary_modal(key) {
+		const config = {
+			"submitted-rfqs": { title: __("Submitted RFQs"), rows: (this.data.recent_rfqs || []).filter((row) => row.docstatus === 1), columns: this.rfq_columns(), route: "List/Request for Quotation" },
+			"due-opening": { title: __("RFQs Due for Opening"), rows: (this.data.recent_rfqs || []).filter((row) => (row.bid_status_label || "").startsWith("Sealed") && this.is_due(row)), columns: this.rfq_columns(), route: "List/ToDo" },
+			"opening-tasks": { title: __("Opening Tasks"), rows: this.data.committee_tasks || [], columns: this.committee_columns(), route: "List/ToDo" },
+			"sealed-quotations": { title: __("Sealed Supplier Quotations"), rows: (this.data.recent_supplier_quotations || []).filter((row) => row.submission_status === "Pending"), columns: this.sq_columns(), route: "List/Supplier Quotation" },
+			"technical-opened": { title: __("Technical Opened Quotations"), rows: (this.data.recent_supplier_quotations || []).filter((row) => row.submission_status === "Technical Opened"), columns: this.sq_columns(), route: "List/Supplier Quotation" },
+			"commercial-opened": { title: __("Commercial Opened Quotations"), rows: (this.data.recent_supplier_quotations || []).filter((row) => row.submission_status === "Open"), columns: this.sq_columns(), route: "List/Supplier Quotation" },
+			suppliers: { title: __("Recent Suppliers"), rows: this.data.recent_suppliers || [], columns: this.supplier_columns(), route: "List/Supplier" },
+		}[key];
+		if (!config) return;
+		const dialog = new frappe.ui.Dialog({
+			title: config.title,
+			size: "extra-large",
+			fields: [{ fieldtype: "HTML", fieldname: "body" }],
+		});
+		dialog.fields_dict.body.$wrapper.html(this.render_modal_table(config.rows, config.columns));
+		dialog.show();
+		this.bind_dialog_events(dialog);
+	}
+
+	open_modal(type, name) {
+		if (type === "rfq") return this.open_rfq_modal(name);
+		if (type === "todo") return this.open_task_modal(name);
+		if (type === "supplier-quotation") return this.open_supplier_quotation_modal(name);
+		if (type === "rfq-quotations") return this.open_rfq_quotations_modal(name);
+		if (type === "rfq-tasks") return this.open_rfq_tasks_modal(name);
+		if (type === "supplier") return this.open_supplier_modal(name);
+	}
+
+	open_rfq_modal(name) {
+		const row = (this.data.recent_rfqs || []).find((item) => item.name === name) || { name };
+		const dialog = new frappe.ui.Dialog({
+			title: row.title || row.name,
+			size: "extra-large",
+			fields: [{ fieldtype: "HTML", fieldname: "body" }],
+		});
+		dialog.fields_dict.body.$wrapper.html(this.render_rfq_modal_body(row, null, true));
+		dialog.show();
+		this.bind_dialog_events(dialog);
+		frappe.call({
+			method: "rfq_opening_process.rfq_opening_process.doctype.request_for_quotation.request_for_quotation.get_bid_status_overview",
+			args: { rfq_name: name },
+			callback: (r) => dialog.fields_dict.body.$wrapper.html(this.render_rfq_modal_body(row, r.message || {}, false)),
+			error: () => dialog.fields_dict.body.$wrapper.find(".cp-console-modal-loading").html(`<div class="text-muted">${__("Detailed bid status could not be loaded.")}</div>`),
+		});
+	}
+
+	render_rfq_modal_body(row, overview, loading) {
+		const register = overview && overview.register;
+		const committee = (overview && overview.committee_members) || [];
+		const docs = (overview && overview.technical_documents) || [];
+		const progress = overview && overview.committee_progress;
+		const keyValues = [
+			[__("RFQ"), row.name],
+			[__("Title"), row.title],
+			[__("Closing"), `${row.closing_date || ""} ${row.closing_time || ""}`.trim()],
+			[__("Bid Status"), row.bid_status_label],
+			[__("Invited Suppliers"), row.supplier_count],
+		];
+		if (progress) {
+			keyValues.push([__("Committee Opened"), this.get_committee_progress_text(progress)]);
+		}
+		return `
+			<div class="cp-console-modal-grid">
+				<section>${this.render_key_values(keyValues)}</section>
+				<section class="cp-console-modal-actions">
+					<button class="btn btn-default" data-form-modal="Request for Quotation" data-name="${this.escape(row.name)}">${__("Open RFQ")}</button>
+					<button class="btn btn-default" data-modal="rfq-quotations" data-name="${this.escape(row.name)}">${__("Supplier Quotations")}</button>
+					${this.data && this.data.can_manage_setup && row.committee ? `<button class="btn btn-default" data-committee-setup="${this.escape(row.committee)}">${__("Manage Committee")}</button>` : ""}
+				</section>
+			</div>
+			<div class="cp-console-modal-loading">${loading ? __("Loading submission and committee details...") : ""}</div>
+			${register ? this.render_register(register) : ""}
+			${committee.length ? `<h4>${__("Committee Members")}</h4>${this.render_committee_action_table(row, register, committee)}` : ""}
+			${docs.length ? `<h4>${__("Technical Bid Documents")}</h4>${this.render_modal_table(docs, [
+				{ label: __("Supplier"), key: "supplier" },
+				{ label: __("Quotation"), key: "supplier_quotation" },
+				{ label: __("Document"), render: (doc) => this.render_technical_document_link(row.name, doc) },
+			])}` : ""}
+		`;
+	}
+
+	render_register(register) {
+		return `<h4>${__("Submission Register")}</h4>${this.render_modal_table(register.rows || [], [
+			{ label: __("Supplier"), key: "supplier" },
+			{ label: __("Email"), key: "email_id" },
+			{ label: __("Email Sent"), render: (row) => row.email_sent ? __("Yes") : __("No") },
+			{ label: __("Submission"), render: (row) => this.status_pill(row.submitted ? __("Submitted") : __("Pending"), row.submitted ? "green" : "gray") },
+			{ label: __("Count"), key: "submission_count" },
+			{ label: __("Bid Status"), key: "bid_status" },
+		])}`;
+	}
+
+
+	render_committee_action_table(rfq, register, committee) {
+		const stage = register && register.opening_stage;
+		return this.render_modal_table(committee, [
+			{ label: __("Member"), key: "full_name" },
+			{ label: __("User"), key: "user_id" },
+			{ label: __("Action"), render: (item) => this.render_committee_action_cell(rfq, stage, item) },
+			{ label: __("Last Action"), key: "last_action_on" },
+		]);
+	}
+
+	render_committee_action_cell(rfq, stage, item) {
+		const isCurrentUser = item.user_id === frappe.session.user;
+		if (!isCurrentUser || item.opening_action !== "Open" || !item.todo_name) {
+			return this.status_pill(this.opening_action_label(item.opening_action), item.opening_action === "Closed" ? "green" : "blue");
+		}
+		if (!this.is_due(rfq)) {
+			return this.status_pill(__("Not Due"), "gray");
+		}
+		if (!["technical", "commercial"].includes(stage)) {
+			return this.status_pill(this.opening_action_label(item.opening_action), "blue");
+		}
+		const label = stage === "technical" ? __("Open Technical Bid") : __("Open Commercial Bid");
+		return `<button class="btn btn-xs btn-primary cp-console-open-bid" type="button" data-rfq="${this.escape(rfq.name)}" data-stage="${this.escape(stage)}" data-todo="${this.escape(item.todo_name)}">${this.escape(label)}</button>`;
+	}
+
+	open_task_modal(name) {
+		const rows = [...(this.data.my_opening_tasks || []), ...(this.data.committee_tasks || [])];
+		const row = rows.find((item) => item.name === name) || { name };
+		const dialog = new frappe.ui.Dialog({
+			title: row.reference_name || row.name,
+			size: "large",
+			fields: [{ fieldtype: "HTML", fieldname: "body" }],
+		});
+		dialog.fields_dict.body.$wrapper.html(`
+			${this.render_key_values([
+				[__("RFQ"), row.reference_name],
+				[__("Assigned To"), row.allocated_to],
+				[__("Action"), this.opening_action_label(row.status)],
+				[__("Due Date"), row.date],
+				[__("Description"), row.description],
+			])}
+			<div class="cp-console-modal-actions">
+				<button class="btn btn-default" data-form-modal="Request for Quotation" data-name="${this.escape(row.reference_name || "")}">${__("Open RFQ")}</button>
+			</div>
+		`);
+		dialog.show();
+		this.bind_dialog_events(dialog);
+	}
+
+
+	open_rfq_quotations_modal(rfq_name) {
+		const rows = (this.data.recent_supplier_quotations || []).filter((row) => row.request_for_quotation === rfq_name);
+		const rfq = (this.data.recent_rfqs || []).find((row) => row.name === rfq_name) || { name: rfq_name };
+		const dialog = new frappe.ui.Dialog({
+			title: __("Supplier Quotations for {0}", [rfq_name]),
+			size: "extra-large",
+			fields: [{ fieldtype: "HTML", fieldname: "body" }],
+		});
+		dialog.fields_dict.body.$wrapper.html(this.render_rfq_quotations_body(rfq, rows, null));
+		dialog.show();
+		this.bind_dialog_events(dialog);
+		if (!this.can_show_commercial_quotations(rfq)) {
+			frappe.call({
+				method: "rfq_opening_process.rfq_opening_process.doctype.request_for_quotation.request_for_quotation.get_bid_status_overview",
+				args: { rfq_name },
+				callback: (r) => dialog.fields_dict.body.$wrapper.html(this.render_rfq_quotations_body(rfq, rows, r.message || {})),
+			});
+		}
+	}
+
+
+	render_rfq_quotations_body(rfq, rows, overview) {
+		if (this.can_show_commercial_quotations(rfq)) {
+			return this.render_modal_table(rows, this.sq_columns());
+		}
+		const progress = overview && overview.committee_progress;
+		return `
+			<div class="cp-console-state-note">
+				<strong>${__("RFQ quotations are still sealed.")}</strong>
+				<p>${this.escape(this.get_sealed_reason(rfq, progress))}</p>
+			</div>
+			${this.render_key_values([
+				[__("RFQ"), rfq.name],
+				[__("Title"), rfq.title],
+				[__("Closing"), `${rfq.closing_date || ""} ${rfq.closing_time || ""}`.trim()],
+				[__("Bid Status"), rfq.bid_status_label],
+				[__("Invited Suppliers"), rfq.supplier_count],
+				...(progress ? [[__("Committee Opened"), this.get_committee_progress_text(progress)]] : []),
+			])}
+			<div class="cp-console-modal-actions cp-console-modal-actions-left">
+				<button class="btn btn-default" data-form-modal="Request for Quotation" data-name="${this.escape(rfq.name)}">${__("Open RFQ")}</button>
+			</div>
+		`;
+	}
+
+	can_show_commercial_quotations(rfq) {
+		return (rfq.bid_status_label || "").startsWith("Commercial Opened");
+	}
+
+	can_show_quotation_total(row) {
+		return (row.submission_status || row.status) === "Open";
+	}
+
+	get_sealed_reason(rfq, progress) {
+		const status = rfq.bid_status_label || "";
+		const progressText = progress ? this.get_committee_progress_text(progress) : "";
+		if (!this.is_due(rfq)) {
+			const closing = `${rfq.closing_date || ""} ${rfq.closing_time || ""}`.trim();
+			return __("The RFQ closing date/time has not been reached yet. Commercial quotation details remain hidden until after {0} and the required committee opening is completed.", [closing || __("the closing time")]);
+		}
+		if (status.startsWith("Technical Opened")) {
+			return progressText
+				? __("Technical bids have been opened. Commercial quotation details remain hidden until commercial opening is completed by the committee. Committee progress: {0}.", [progressText])
+				: __("Technical bids have been opened, but commercial opening has not been completed yet. Commercial quotation details remain hidden until the commercial opening stage is completed by the committee.");
+		}
+		if (status.startsWith("Sealed")) {
+			return progressText
+				? __("The RFQ has closed, but committee unsealing has not been completed yet. Commercial quotation details remain hidden until the required committee actions are completed. Committee progress: {0}.", [progressText])
+				: __("The RFQ has closed, but committee unsealing has not been completed yet. Commercial quotation details remain hidden until the required committee actions are completed.");
+		}
+		return __("Commercial quotation details are not available from the console for the current RFQ status.");
+	}
+
+	open_rfq_tasks_modal(rfq_name) {
+		const rows = (this.data.committee_tasks || []).filter((row) => row.reference_name === rfq_name);
+		const dialog = new frappe.ui.Dialog({
+			title: __("Opening Tasks for {0}", [rfq_name]),
+			size: "extra-large",
+			fields: [{ fieldtype: "HTML", fieldname: "body" }],
+		});
+		dialog.fields_dict.body.$wrapper.html(this.render_modal_table(rows, this.committee_columns()));
+		dialog.show();
+		this.bind_dialog_events(dialog);
+	}
+
+	open_supplier_quotation_modal(name) {
+		const row = (this.data.recent_supplier_quotations || []).find((item) => item.name === name) || { name };
+		const dialog = new frappe.ui.Dialog({
+			title: row.name,
+			size: "large",
+			fields: [{ fieldtype: "HTML", fieldname: "body" }],
+		});
+		dialog.fields_dict.body.$wrapper.html(`
+			${this.render_key_values([
+				[__("Supplier"), row.supplier],
+				[__("RFQ"), row.request_for_quotation],
+				[__("Bid Opening Status"), row.submission_status || row.status],
+				[__("ERPNext Validity Status"), row.status],
+				[__("Valid Till"), row.valid_till],
+				[__("Total"), this.can_show_quotation_total(row) ? this.money(row.grand_total, row.currency) : __("Commercial Sealed")],
+			])}
+			<div class="cp-console-modal-actions">
+				<button class="btn btn-default" data-form-modal="Supplier Quotation" data-name="${this.escape(row.name || "")}">${__("Open Supplier Quotation")}</button>
+			</div>
+		`);
+		dialog.show();
+		this.bind_dialog_events(dialog);
+	}
+
+	open_supplier_modal(name) {
+		const row = (this.data.recent_suppliers || []).find((item) => item.name === name) || { name };
+		const dialog = new frappe.ui.Dialog({
+			title: row.supplier_name || row.name,
+			size: "large",
+			fields: [{ fieldtype: "HTML", fieldname: "body" }],
+		});
+		dialog.fields_dict.body.$wrapper.html(`
+			${this.render_key_values([
+				[__("Supplier"), row.supplier_name || row.name],
+				[__("Group"), row.supplier_group],
+				[__("Country"), row.country],
+				[__("Updated"), this.relative_time(row.modified)],
+			])}
+			<div class="cp-console-modal-actions">
+				${this.can_action("suppliers", "allow_edit") ? `<button class="btn btn-default" data-form-modal="Supplier" data-name="${this.escape(row.name || "")}">${__("Open Supplier")}</button>` : ""}
+				${this.data && this.data.can_manage_setup && this.can_action("suppliers", "allow_manage") ? `<button class="btn btn-default" data-supplier-portal-setup="${this.escape(row.name || "")}">${__("Manage Portal Users")}</button>` : ""}
+			</div>
+		`);
+		dialog.show();
+		this.bind_dialog_events(dialog);
+	}
+
+	bind_dialog_events(dialog) {
+		dialog.$wrapper.off("click.cp-console");
+		dialog.$wrapper.on("click.cp-console", "[data-route]", (event) => {
+			this.open_route_string($(event.currentTarget).data("route"));
+		});
+		dialog.$wrapper.on("click.cp-console", "[data-modal]", (event) => {
+			const $target = $(event.currentTarget);
+			this.open_modal($target.data("modal"), $target.data("name"));
+		});
+		dialog.$wrapper.on("click.cp-console", "[data-form-modal]", (event) => {
+			const $target = $(event.currentTarget);
+			this.open_backend_form_modal($target.data("form-modal"), $target.data("name"), dialog);
+		});
+		dialog.$wrapper.on("click.cp-console", "[data-list-modal]", (event) => {
+			this.open_backend_list_modal($(event.currentTarget).data("list-modal"), dialog);
+		});
+		dialog.$wrapper.on("click.cp-console", "[data-committee-setup]", (event) => this.open_committee_setup_dialog($(event.currentTarget).data("committee-setup"), dialog));
+		dialog.$wrapper.on("click.cp-console", "[data-supplier-portal-setup]", (event) => this.open_supplier_portal_setup_dialog($(event.currentTarget).data("supplier-portal-setup"), dialog));
+		dialog.$wrapper.on("click.cp-console", ".cp-console-open-bid", (event) => this.handle_open_bid_action(event, dialog));
+		dialog.$wrapper.on("click.cp-console", ".cp-console-expand-form", (event) => this.toggle_form_modal_size(dialog, event.currentTarget));
+	}
+
+
+
+
+	open_new_committee_dialog() {
+		const dialog = new frappe.ui.Dialog({
+			title: __("New Committee"),
+			fields: [
+				{ fieldtype: "Data", fieldname: "committee_name", label: __("Committee Name"), reqd: 1 },
+				{ fieldtype: "Int", fieldname: "minimum_no_of_members_needed_to_open", label: __("Minimum Members Required to Open"), default: 2, reqd: 1 },
+			],
+			primary_action_label: __("Create"),
+			primary_action: (values) => {
+				frappe.call({
+					method: "vendor_app.api.console.create_committee",
+					args: values,
+					callback: (r) => {
+						dialog.hide();
+						this.refresh();
+						if (r.message && r.message.committee) this.open_committee_setup_dialog(r.message.committee);
+					},
+				});
+			},
+		});
+		dialog.show();
+	}
+
+	open_committee_setup_dialog(committee, sourceDialog) {
+		if (!committee) return;
+		if (sourceDialog) sourceDialog.hide();
+		const dialog = new frappe.ui.Dialog({
+			title: __("Manage Committee: {0}", [committee]),
+			size: "large",
+			fields: [{ fieldtype: "HTML", fieldname: "body" }],
+		});
+		const render = (data) => {
+			dialog.fields_dict.body.$wrapper.html(`
+				${this.render_key_values([
+					[__("Committee"), data.committee],
+					[__("Minimum Required"), data.minimum_no_of_members_needed_to_open],
+				])}
+				<div class="cp-console-modal-actions cp-console-modal-actions-left">
+					<button class="btn btn-primary btn-sm cp-console-add-committee-member" type="button">${__("Add Member")}</button>
+				</div>
+				${this.render_modal_table(data.members || [], [
+					{ label: __("Member"), key: "full_name" },
+					{ label: __("User"), key: "user" },
+					{ label: __("Action"), render: (row) => `<button class="btn btn-xs btn-danger cp-console-remove-committee-member" data-user-signature="${this.escape(row.user_signature)}">${__("Remove")}</button>` },
+				])}
+			`);
+		};
+		const load = () => frappe.call({
+			method: "vendor_app.api.console.get_committee_setup",
+			args: { committee },
+			callback: (r) => render(r.message || {}),
+		});
+		dialog.show();
+		load();
+		dialog.$wrapper.on("click.cp-console-committee", ".cp-console-add-committee-member", () => this.open_add_committee_member_dialog(committee, load));
+		dialog.$wrapper.on("click.cp-console-committee", ".cp-console-remove-committee-member", (event) => {
+			const userSignature = $(event.currentTarget).data("user-signature");
+			frappe.call({
+				method: "vendor_app.api.console.remove_committee_member",
+				args: { committee, user_signature: userSignature },
+				callback: load,
+			});
+		});
+	}
+
+	open_add_committee_member_dialog(committee, onDone) {
+		const dialog = new frappe.ui.Dialog({
+			title: __("Add Committee Member"),
+			fields: [{ fieldtype: "Link", fieldname: "user", label: __("User"), options: "User", reqd: 1 }],
+			primary_action_label: __("Add"),
+			primary_action: (values) => {
+				frappe.call({
+					method: "vendor_app.api.console.add_committee_member",
+					args: { committee, user: values.user },
+					callback: () => {
+						dialog.hide();
+						if (onDone) onDone();
+					},
+				});
+			},
+		});
+		dialog.show();
+	}
+
+	open_supplier_portal_setup_dialog(supplier, sourceDialog) {
+		if (!supplier) return;
+		if (sourceDialog) sourceDialog.hide();
+		const dialog = new frappe.ui.Dialog({
+			title: __("Manage Portal Users: {0}", [supplier]),
+			size: "large",
+			fields: [{ fieldtype: "HTML", fieldname: "body" }],
+		});
+		const render = (data) => {
+			dialog.fields_dict.body.$wrapper.html(`
+				${this.render_key_values([[__("Supplier"), data.supplier_name || data.supplier]])}
+				<div class="cp-console-modal-actions cp-console-modal-actions-left">
+					<button class="btn btn-primary btn-sm cp-console-add-portal-user" type="button">${__("Add Portal User")}</button>
+				</div>
+				${this.render_modal_table(data.portal_users || [], [
+					{ label: __("User"), key: "user" },
+					{ label: __("Action"), render: (row) => `
+						<button class="btn btn-xs btn-default cp-console-manage-portal-user" data-user="${this.escape(row.user)}">${__("Manage User")}</button>
+						<button class="btn btn-xs btn-danger cp-console-remove-portal-user" data-user="${this.escape(row.user)}">${__("Remove")}</button>
+					` },
+				])}
+			`);
+		};
+		const load = () => frappe.call({
+			method: "vendor_app.api.console.get_supplier_portal_setup",
+			args: { supplier },
+			callback: (r) => render(r.message || {}),
+		});
+		dialog.show();
+		load();
+		dialog.$wrapper.on("click.cp-console-portal", ".cp-console-add-portal-user", () => this.open_add_supplier_portal_user_dialog(supplier, load));
+		dialog.$wrapper.on("click.cp-console-portal", ".cp-console-manage-portal-user", (event) => {
+			const user = $(event.currentTarget).data("user");
+			this.open_backend_form_modal("User", user);
+		});
+		dialog.$wrapper.on("click.cp-console-portal", ".cp-console-remove-portal-user", (event) => {
+			const user = $(event.currentTarget).data("user");
+			frappe.call({
+				method: "vendor_app.api.console.remove_supplier_portal_user",
+				args: { supplier, user },
+				callback: load,
+			});
+		});
+	}
+
+	open_add_supplier_portal_user_dialog(supplier, onDone) {
+		const dialog = new frappe.ui.Dialog({
+			title: __("Add Supplier Portal User"),
+			fields: [
+				{ fieldtype: "Link", fieldname: "user", label: __("Existing User"), options: "User", description: __("Use this if the user already exists.") },
+				{ fieldtype: "Section Break", label: __("Or Create New User") },
+				{ fieldtype: "Data", fieldname: "email", label: __("Email") },
+				{ fieldtype: "Data", fieldname: "full_name", label: __("Full Name") },
+			],
+			primary_action_label: __("Save"),
+			primary_action: (values) => {
+				frappe.call({
+					method: "vendor_app.api.console.add_supplier_portal_user",
+					args: { supplier, user: values.user, email: values.email, full_name: values.full_name },
+					callback: () => {
+						dialog.hide();
+						if (onDone) onDone();
+					},
+				});
+			},
+		});
+		dialog.show();
+	}
+
+	open_backend_list_modal(doctype, sourceDialog) {
+		if (!doctype) return;
+		const route = `/app/${this.get_doctype_slug(doctype)}`;
+		if (sourceDialog) sourceDialog.hide();
+		const dialog = new frappe.ui.Dialog({
+			title: __(doctype),
+			size: "extra-large",
+			fields: [{ fieldtype: "HTML", fieldname: "body" }],
+		});
+		dialog.fields_dict.body.$wrapper.html(`
+			<div class="cp-console-form-modal-head">
+				<button class="btn btn-default btn-sm cp-console-expand-form" type="button">${__("Expand")}</button>
+			</div>
+			<div class="cp-console-form-frame-wrap">
+				<iframe class="cp-console-form-frame" src="${this.escape(route)}"></iframe>
+			</div>
+		`);
+		dialog.show();
+		this.bind_dialog_events(dialog);
+	}
+
+	open_backend_form_modal(doctype, name, sourceDialog, options = {}) {
+		if (!doctype || (!name && !options.isNew)) return;
+		const route = options.isNew ? this.get_new_form_url(doctype) : this.get_form_url(doctype, name);
+		if (sourceDialog) sourceDialog.hide();
+		const title = options.isNew ? __("New {0}", [__(doctype)]) : `${__(doctype)}: ${name}`;
+		const dialog = new frappe.ui.Dialog({
+			title,
+			size: "extra-large",
+			fields: [{ fieldtype: "HTML", fieldname: "body" }],
+		});
+		dialog.fields_dict.body.$wrapper.html(`
+			<div class="cp-console-form-modal-head">
+				<button class="btn btn-default btn-sm cp-console-expand-form" type="button">${__("Expand")}</button>
+			</div>
+			<div class="cp-console-form-frame-wrap">
+				<iframe class="cp-console-form-frame" src="${this.escape(route)}"></iframe>
+			</div>
+		`);
+		dialog.show();
+		this.bind_dialog_events(dialog);
+	}
+
+	toggle_form_modal_size(dialog, button) {
+		const expanded = !dialog.$wrapper.hasClass("cp-console-form-expanded");
+		dialog.$wrapper.toggleClass("cp-console-form-expanded", expanded);
+		$(button).text(expanded ? __("Collapse") : __("Expand"));
+	}
+
+	get_form_url(doctype, name) {
+		const slug = this.get_doctype_slug(doctype);
+		return `/app/${slug}/${encodeURIComponent(name)}`;
+	}
+
+	get_new_form_url(doctype) {
+		const slug = this.get_doctype_slug(doctype);
+		const newName = `new-${slug}-${frappe.utils.get_random(10)}`;
+		return `/app/${slug}/${newName}`;
+	}
+
+	get_doctype_slug(doctype) {
+		return (frappe.router && frappe.router.slug)
+			? frappe.router.slug(doctype)
+			: doctype.toLowerCase().replace(/\s+/g, "-");
+	}
+
+	handle_open_bid_action(event, dialog) {
+		const $button = $(event.currentTarget);
+		const rfqName = $button.data("rfq");
+		const stage = $button.data("stage");
+		const todoName = $button.data("todo");
+		if (!rfqName || !stage || !todoName) return;
+		$button.prop("disabled", true).text(__("Opening..."));
+		frappe.call({
+			method: "rfq_opening_process.rfq_opening_process.doctype.request_for_quotation.request_for_quotation.open_supplier_quotations",
+			args: { rfq_name: rfqName, stage, todo_name: todoName },
+			callback: () => {
+				frappe.show_alert({ message: __("Bid opening action recorded."), indicator: "green" });
+				this.refresh();
+				if (dialog) {
+					dialog.hide();
+					this.open_rfq_modal(rfqName);
+				}
+			},
+			error: () => {
+				$button.prop("disabled", false).text(stage === "technical" ? __("Open Technical Bid") : __("Open Commercial Bid"));
+			},
+		});
+	}
+
+	get_committee_progress_text(progress) {
+		if (!progress) return "";
+		const opened = this.int(progress.opened_count || 0);
+		const required = this.int(progress.required_count || 0);
+		const total = this.int(progress.total_count || 0);
+		return total
+			? __("{0} of {1} required committee members have opened ({2} total members).", [opened, required, total])
+			: __("{0} of {1} required committee members have opened.", [opened, required]);
+	}
+
+	render_technical_document_link(rfqName, doc) {
+		if (!doc.file_url) return this.escape(doc.document_name || __("No file attached"));
+		const label = doc.document_name || doc.file_url.split("/").pop();
+		const url = this.get_technical_bid_download_url(rfqName, doc.file_url);
+		return `<a href="${this.escape(url)}" target="_blank" rel="noopener">${this.escape(label)}</a>`;
+	}
+
+	get_technical_bid_download_url(rfqName, fileUrl) {
+		const method = "rfq_opening_process.rfq_opening_process.doctype.request_for_quotation.request_for_quotation.download_technical_bid_document";
+		return `/api/method/${method}?rfq_name=${encodeURIComponent(rfqName)}&file_url=${encodeURIComponent(fileUrl || "")}`;
+	}
+
+	opening_action_label(status) {
+		if (status === "Open") return __("Pending Action");
+		if (status === "Closed") return __("Action Completed");
+		return status || "-";
+	}
+
+	render_modal_table(rows, columns) {
+		if (!rows || !rows.length) return `<div class="cp-console-empty">${__("No records found.")}</div>`;
+		return `<div class="cp-console-table-wrap cp-console-modal-table"><table class="table table-bordered cp-console-table"><thead><tr>${columns.map((col) => `<th>${this.escape(col.label)}</th>`).join("")}</tr></thead><tbody>${rows.map((row) => `<tr>${columns.map((col) => `<td>${col.render ? col.render(row) : this.escape(row[col.key] || "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+	}
+
+	render_key_values(rows) {
+		return `<dl class="cp-console-kv">${rows.map(([label, value]) => `<div><dt>${this.escape(label)}</dt><dd>${this.escape(value || "-")}</dd></div>`).join("")}</dl>`;
+	}
+
+	is_due(row) {
+		if (!row.closing_date) return false;
+		const closing = frappe.datetime.str_to_obj(`${row.closing_date} ${row.closing_time || "23:59:59"}`);
+		return closing && closing <= new Date();
+	}
+
+	get_filtered(rows) {
+		if (!this.searchText) return rows;
+		return rows.filter((row) => JSON.stringify(row).toLowerCase().includes(this.searchText));
+	}
+
+	open_current_route() {
+		const view = this.views.find((item) => item.key === this.currentView);
+		if (view && view.route) frappe.set_route(...view.route);
+	}
+
+	open_route_string(route) {
+		if (!route) return;
+		frappe.set_route(...route.split("/"));
+	}
+
+	open_url(url) {
+		window.open(url, "_blank", "noopener");
+	}
+
+	set_content(html) {
+		this.wrapper.find(".cp-console-content").html(html);
+	}
+
+	status_pill(label, color) {
+		return `<span class="cp-console-pill ${this.escape(color || "gray")}">${this.escape(label || "-")}</span>`;
+	}
+
+	money(value, currency) {
+		if (value === undefined || value === null || value === "") return "";
+		return `${this.escape(currency || "")} ${format_number(value, null, 2)}`.trim();
+	}
+
+	int(value) {
+		return format_number(value || 0, null, 0);
+	}
+
+	escape(value) {
+		return frappe.utils.escape_html(value === undefined || value === null ? "" : String(value));
+	}
+}

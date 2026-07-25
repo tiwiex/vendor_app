@@ -48,6 +48,36 @@
 {% endblock %}
 
 {% block content %}
+{% if rfq_attachments %}
+<div style="margin-top: 1rem; margin-bottom: 1.5rem;">
+	<h5>RFQ Documents</h5>
+	<div style="margin-top: 0.5rem; border: 1px solid var(--border-color); border-radius: 3px;">
+		<table class="table table-sm mb-0">
+			<thead>
+				<tr>
+					<th>Document Name</th>
+					<th>File Size</th>
+					<th>Action</th>
+				</tr>
+			</thead>
+			<tbody>
+				{% for attachment in rfq_attachments %}
+				<tr>
+					<td>{{ attachment.name }}</td>
+					<td>{{ attachment.size or "" }}</td>
+					<td>
+						<a href="{{ attachment.url }}" target="_blank" rel="noopener" class="btn btn-sm btn-primary">
+							<i class="fas fa-download"></i> Download
+						</a>
+					</td>
+				</tr>
+				{% endfor %}
+			</tbody>
+		</table>
+	</div>
+</div>
+{% endif %}
+
 {% if has_submitted_quotation %}
 <!-- Read-only display when quotation is submitted -->
 <div style="background-color: #e7f3ff; border: 1px solid #b8daff; border-radius: 3px; padding: 1rem; margin-bottom: 1.5rem;">

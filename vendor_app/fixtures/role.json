@@ -46,5 +46,17 @@
     "home_page": "List/Request for Quotation",
     "restrict_to_domain": null,
     "is_custom": 1
+  },
+  {
+    "doctype": "Role",
+    "name": "Vendor User Switcher",
+    "role_name": "Vendor User Switcher",
+    "desk_access": 1,
+    "report_access": 0,
+    "extend_to_sub_roles": 0,
+    "allow_setup": 0,
+    "home_page": null,
+    "restrict_to_domain": null,
+    "is_custom": 1
   }
 ]

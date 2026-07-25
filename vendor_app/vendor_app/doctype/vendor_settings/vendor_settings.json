@@ -18,7 +18,18 @@
   "vendor_instructions_tab",
   "instruction_description",
   "onboarding_requirement",
-  "enquiries"
+  "enquiries",
+  "console_access_tab",
+  "enable_console_permissions",
+  "enable_console_user_switching",
+  "setup_vendor_access_control",
+  "console_access_section",
+  "console_permissions",
+  "user_access_section",
+  "sync_vendor_console_users",
+  "user_role_access",
+  "role_guide_html",
+  "role_guide_section"
  ],
  "fields": [
   {
@@ -99,6 +110,66 @@
    "fieldname": "enquiries",
    "fieldtype": "Text Editor",
    "label": "Enquiries"
+  },
+  {
+   "fieldname": "console_access_tab",
+   "fieldtype": "Tab Break",
+   "label": "Console Access"
+  },
+  {
+   "default": "1",
+   "fieldname": "enable_console_permissions",
+   "fieldtype": "Check",
+   "label": "Enable C&P Console Permissions"
+  },
+  {
+   "default": "1",
+   "fieldname": "enable_console_user_switching",
+   "fieldtype": "Check",
+   "label": "Enable Console User Switching"
+  },
+  {
+   "fieldname": "console_access_section",
+   "fieldtype": "Section Break",
+   "label": "Console Menu and Actions"
+  },
+  {
+   "fieldname": "console_permissions",
+   "fieldtype": "Table",
+   "label": "Console Permissions",
+   "options": "Vendor Console Permission"
+  },
+  {
+   "fieldname": "user_access_section",
+   "fieldtype": "Section Break",
+   "label": "User Role Access"
+  },
+  {
+   "description": "Assign vendor/C&P helper roles to users. Saving Vendor Settings applies the selected roles.",
+   "fieldname": "user_role_access",
+   "fieldtype": "Table",
+   "label": "User Role Access",
+   "options": "Vendor User Role Access"
+  },
+  {
+   "fieldname": "setup_vendor_access_control",
+   "fieldtype": "Button",
+   "label": "Create Roles & Load Default Console Permissions"
+  },
+  {
+   "fieldname": "sync_vendor_console_users",
+   "fieldtype": "Button",
+   "label": "Refresh Vendor Console Users"
+  },
+  {
+   "fieldname": "role_guide_section",
+   "fieldtype": "Section Break",
+   "label": "Role Guide"
+  },
+  {
+   "fieldname": "role_guide_html",
+   "fieldtype": "HTML",
+   "label": "Role Guide"
   }
  ],
  "index_web_pages_for_search": 1,

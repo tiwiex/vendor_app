@@ -1,0 +1,104 @@
+{% extends "templates/web.html" %}
+
+{% block title %}Supplier User Creation Log{% endblock %}
+
+{% block page_content %}
+<style>
+	.user-log-page { max-width: 1180px; margin: 0 auto; padding: 24px 16px 48px; color: #172b3a; }
+	.user-log-header { border-bottom: 1px solid #d8e2ea; margin-bottom: 18px; padding-bottom: 14px; }
+	.user-log-kicker { color: #496779; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+	.user-log-title { font-size: 28px; font-weight: 750; margin: 4px 0; }
+	.user-log-muted { color: #5d7180; }
+	.user-log-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin: 18px 0 24px; }
+	.user-log-card { border: 1px solid #d8e2ea; border-radius: 8px; padding: 14px; background: #f8fbfd; }
+	.user-log-card span { display: block; color: #5d7180; font-size: 12px; font-weight: 700; text-transform: uppercase; }
+	.user-log-card strong { display: block; font-size: 24px; margin-top: 4px; }
+	.user-log-section { margin-top: 28px; }
+	.user-log-section h2 { font-size: 19px; font-weight: 750; margin-bottom: 8px; }
+	.user-log-note { border-left: 4px solid #2f80ed; background: #f1f7ff; padding: 12px 14px; border-radius: 6px; margin: 14px 0; }
+	.user-log-table-wrap { border: 1px solid #d8e2ea; border-radius: 8px; overflow: auto; background: white; }
+	.user-log-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+	.user-log-table th, .user-log-table td { border-bottom: 1px solid #e7edf2; padding: 9px 10px; text-align: left; vertical-align: top; }
+	.user-log-table th { background: #f3f7fa; color: #496779; font-size: 12px; text-transform: uppercase; }
+	.user-log-empty { color: #607583; padding: 12px 0; }
+	.user-log-pill { display: inline-block; background: #e9f7ef; color: #08783d; border-radius: 999px; padding: 3px 8px; margin: 0 4px 4px 0; font-weight: 650; }
+</style>
+
+<div class="user-log-page">
+	<header class="user-log-header">
+		<div class="user-log-kicker">Vendor App Audit</div>
+		<h1 class="user-log-title">Supplier User Creation Log</h1>
+		<p class="user-log-muted">Generated {{ audit.generated_on }}. This audit is based on Supplier.email_id and Supplier Portal User links on the current site.</p>
+	</header>
+
+	<div class="user-log-grid">
+		<div class="user-log-card"><span>Suppliers With Email</span><strong>{{ audit.summary.suppliers_with_email }}</strong></div>
+		<div class="user-log-card"><span>Multi Email Suppliers</span><strong>{{ audit.summary.multi_email_suppliers }}</strong></div>
+		<div class="user-log-card"><span>Duplicate Email Groups</span><strong>{{ audit.summary.duplicate_email_groups }}</strong></div>
+		<div class="user-log-card"><span>Invalid Portal Links</span><strong>{{ audit.summary.invalid_portal_links }}</strong></div>
+		<div class="user-log-card"><span>Active Invalid Users</span><strong>{{ audit.summary.active_invalid_combined_users }}</strong></div>
+		<div class="user-log-card"><span>Disabled Combined Users</span><strong>{{ audit.summary.disabled_invalid_combined_users }}</strong></div>
+		<div class="user-log-card"><span>Missing Portal Users</span><strong>{{ audit.summary.missing_portal_users }}</strong></div>
+		<div class="user-log-card"><span>Switch-Enabled Users</span><strong>{{ audit.summary.switch_enabled_users }}</strong></div>
+	</div>
+
+	<div class="user-log-note">
+		The migration creates one Website User per valid supplier email. Comma-separated emails are split. Emails shared by multiple supplier records are skipped for manual review. Existing System Users are not converted into supplier portal users.
+	</div>
+
+	<section class="user-log-section">
+		<h2>Multi Email Suppliers</h2>
+		{% if audit.multi_email_suppliers %}
+		<div class="user-log-table-wrap"><table class="user-log-table"><thead><tr><th>Supplier</th><th>Emails Parsed</th></tr></thead><tbody>
+		{% for row in audit.multi_email_suppliers %}<tr><td>{{ row.supplier }}</td><td>{% for email in row.emails %}<span class="user-log-pill">{{ email }}</span>{% endfor %}</td></tr>{% endfor %}
+		</tbody></table></div>
+		{% else %}<div class="user-log-empty">No suppliers with multiple parsed emails.</div>{% endif %}
+	</section>
+
+	<section class="user-log-section">
+		<h2>Duplicate Email Groups</h2>
+		{% if audit.duplicate_email_groups %}
+		<div class="user-log-table-wrap"><table class="user-log-table"><thead><tr><th>Email</th><th>Suppliers</th></tr></thead><tbody>
+		{% for row in audit.duplicate_email_groups %}<tr><td>{{ row.email }}</td><td>{{ row.suppliers | join(", ") }}</td></tr>{% endfor %}
+		</tbody></table></div>
+		{% else %}<div class="user-log-empty">No duplicate email groups.</div>{% endif %}
+	</section>
+
+	<section class="user-log-section">
+		<h2>Invalid Combined Portal Links</h2>
+		{% if audit.invalid_portal_links %}
+		<div class="user-log-table-wrap"><table class="user-log-table"><thead><tr><th>Supplier</th><th>Portal User</th></tr></thead><tbody>
+		{% for row in audit.invalid_portal_links %}<tr><td>{{ row.supplier }}</td><td>{{ row.user }}</td></tr>{% endfor %}
+		</tbody></table></div>
+		{% else %}<div class="user-log-empty">No invalid combined portal links remain.</div>{% endif %}
+	</section>
+
+	<section class="user-log-section">
+		<h2>Combined Users Audit Trail</h2>
+		{% if audit.invalid_users %}
+		<div class="user-log-table-wrap"><table class="user-log-table"><thead><tr><th>User</th><th>Type</th><th>Enabled</th><th>Created</th></tr></thead><tbody>
+		{% for row in audit.invalid_users %}<tr><td>{{ row.name }}</td><td>{{ row.user_type }}</td><td>{{ row.enabled }}</td><td>{{ row.creation }}</td></tr>{% endfor %}
+		</tbody></table></div>
+		{% else %}<div class="user-log-empty">No combined-email users found.</div>{% endif %}
+	</section>
+
+	<section class="user-log-section">
+		<h2>Switch-Enabled Test Users</h2>
+		<p class="user-log-muted">These enabled users currently have a switch-user helper role for controlled C&P console testing.</p>
+		{% if audit.switch_enabled_users %}
+		<div class="user-log-table-wrap"><table class="user-log-table"><thead><tr><th>User</th><th>Full Name</th><th>User Type</th><th>Roles</th></tr></thead><tbody>
+		{% for row in audit.switch_enabled_users %}<tr><td>{{ row.name }}</td><td>{{ row.full_name or "" }}</td><td>{{ row.user_type }}</td><td>{{ row.roles }}</td></tr>{% endfor %}
+		</tbody></table></div>
+		{% else %}<div class="user-log-empty">No enabled users currently have a switch-user helper role.</div>{% endif %}
+	</section>
+
+	<section class="user-log-section">
+		<h2>Suppliers Still Missing Portal Users</h2>
+		{% if audit.missing_portal_users %}
+		<div class="user-log-table-wrap"><table class="user-log-table"><thead><tr><th>Supplier</th><th>Supplier Name</th><th>Email ID</th></tr></thead><tbody>
+		{% for row in audit.missing_portal_users %}<tr><td>{{ row.name }}</td><td>{{ row.supplier_name }}</td><td>{{ row.email_id }}</td></tr>{% endfor %}
+		</tbody></table></div>
+		{% else %}<div class="user-log-empty">Every active supplier with email has at least one portal user.</div>{% endif %}
+	</section>
+</div>
+{% endblock %}

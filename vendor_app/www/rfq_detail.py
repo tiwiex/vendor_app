@@ -24,6 +24,43 @@ def _normalize_bid_docs(doc_rows):
 	return normalized
 
 
+def _format_file_size(size):
+	if not size:
+		return ""
+	try:
+		size = float(size)
+	except (TypeError, ValueError):
+		return ""
+
+	for unit in ("B", "KB", "MB", "GB"):
+		if size < 1024 or unit == "GB":
+			return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+		size = size / 1024
+	return ""
+
+
+def _get_rfq_attachments(rfq_name):
+	files = frappe.get_all(
+		"File",
+		filters={
+			"attached_to_doctype": "Request for Quotation",
+			"attached_to_name": rfq_name,
+		},
+		fields=["file_name", "file_url", "file_size"],
+		order_by="creation asc",
+		ignore_permissions=True,
+	)
+	return [
+		{
+			"name": row.file_name,
+			"url": row.file_url,
+			"size": _format_file_size(row.file_size),
+		}
+		for row in files
+		if row.file_url
+	]
+
+
 def get_context(context):
 	context.no_cache = 1
 	
@@ -211,6 +248,7 @@ def get_context(context):
 	
 	context.doc = rfq_doc
 	context.supplier = supplier
+	context.rfq_attachments = _get_rfq_attachments(rfq_name)
 	context.currency = currency
 	context.currency_symbol = currency_symbol
 	context.currency_is_fixed = currency_is_fixed  # Flag to indicate if currency can be changed

@@ -1,0 +1,27 @@
+{
+ "content": null,
+ "creation": "2026-07-24 00:00:00",
+ "docstatus": 0,
+ "doctype": "Page",
+ "idx": 0,
+ "modified": "2026-07-24 00:00:00",
+ "modified_by": "Administrator",
+ "module": "Vendor App",
+ "name": "cp-console",
+ "owner": "Administrator",
+ "page_name": "cp-console",
+ "roles": [
+  {"role": "System Manager"},
+  {"role": "Purchase Manager"},
+  {"role": "Purchase User"},
+  {"role": "Vendor C&P Officer"},
+  {"role": "Vendor Evaluator"},
+  {"role": "Vendor Bid Opening Committee"},
+  {"role": "Vendor Bid Unsealer"}
+ ],
+ "script": null,
+ "standard": "Yes",
+ "style": null,
+ "system_page": 0,
+ "title": "C&P Console"
+}

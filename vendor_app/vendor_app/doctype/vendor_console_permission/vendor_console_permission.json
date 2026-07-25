@@ -1,0 +1,118 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "creation": "2026-07-24 00:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "view_key",
+  "label",
+  "allowed_roles",
+  "create_roles",
+  "edit_roles",
+  "manage_roles",
+  "switch_user_roles",
+  "open_bid_roles",
+  "hidden",
+  "allow_create",
+  "allow_manage",
+  "allow_switch_user",
+  "allow_open_bid",
+  "notes"
+ ],
+ "fields": [
+  {
+   "fieldname": "view_key",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Console View Key",
+   "reqd": 1
+  },
+  {
+   "fieldname": "label",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Menu Label",
+   "reqd": 1
+  },
+  {
+   "fieldname": "allowed_roles",
+   "fieldtype": "Small Text",
+   "in_list_view": 1,
+   "label": "Allowed Roles"
+  },
+  {
+   "default": "0",
+   "fieldname": "hidden",
+   "fieldtype": "Check",
+   "label": "Hidden"
+  },
+  {
+   "default": "0",
+   "fieldname": "allow_create",
+   "fieldtype": "Check",
+   "label": "Allow Create"
+  },
+  {
+   "default": "0",
+   "fieldname": "allow_manage",
+   "fieldtype": "Check",
+   "label": "Allow Manage"
+  },
+  {
+   "default": "0",
+   "fieldname": "allow_switch_user",
+   "fieldtype": "Check",
+   "label": "Allow Switch User"
+  },
+  {
+   "default": "0",
+   "fieldname": "allow_open_bid",
+   "fieldtype": "Check",
+   "label": "Allow Open Bid"
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Data",
+   "label": "Notes"
+  },
+  {
+   "fieldname": "create_roles",
+   "fieldtype": "Small Text",
+   "label": "Create Roles"
+  },
+  {
+   "fieldname": "edit_roles",
+   "fieldtype": "Small Text",
+   "label": "Edit Roles"
+  },
+  {
+   "fieldname": "manage_roles",
+   "fieldtype": "Small Text",
+   "label": "Manage Roles"
+  },
+  {
+   "fieldname": "switch_user_roles",
+   "fieldtype": "Small Text",
+   "label": "Switch User Roles"
+  },
+  {
+   "fieldname": "open_bid_roles",
+   "fieldtype": "Small Text",
+   "label": "Open Bid Roles"
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-07-24 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vendor App",
+ "name": "Vendor Console Permission",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}
