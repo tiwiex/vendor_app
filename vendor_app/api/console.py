@@ -45,6 +45,14 @@ DEFAULT_CONSOLE_PERMISSIONS = [
         "allowed_roles": "Vendor Evaluator, Vendor Bid Opening Committee, Vendor Bid Unsealer, Purchase Manager, System Manager",
     },
     {
+        "view_key": "purchase-orders",
+        "label": "Purchase Orders",
+        "allowed_roles": "Vendor C&P Officer, Purchase User, Purchase Manager, System Manager",
+        "create_roles": "Vendor C&P Officer, Purchase User, Purchase Manager, System Manager",
+        "edit_roles": "Vendor C&P Officer, Purchase User, Purchase Manager, System Manager",
+        "allow_create": 1,
+    },
+    {
         "view_key": "suppliers",
         "label": "Suppliers",
         "allowed_roles": "Vendor C&P Officer, Vendor Evaluator, Purchase Manager, System Manager",
@@ -98,6 +106,7 @@ def get_console_data(company=None):
     rfqs = _get_recent_rfqs(company)
     requisitions = _get_recent_requisitions(company)
     supplier_quotations = _get_recent_supplier_quotations(company)
+    purchase_orders = _get_recent_purchase_orders(company)
     my_tasks = _get_opening_tasks(only_current_user=True)
     committee_tasks = _get_opening_tasks(only_current_user=False)
 
@@ -111,11 +120,13 @@ def get_console_data(company=None):
         "can_create_rfq": _can_create_rfq(permissions),
         "can_create_requisition": _can_create_requisition(permissions),
         "can_approve_requisition": _can_approve_requisition(permissions),
+        "can_create_purchase_order": _can_create_purchase_order(permissions),
         "view_permissions": permissions,
-        "summary": _get_summary(company, rfqs, requisitions, supplier_quotations),
+        "summary": _get_summary(company, rfqs, requisitions, supplier_quotations, purchase_orders),
         "recent_rfqs": rfqs,
         "recent_requisitions": requisitions,
         "recent_supplier_quotations": supplier_quotations,
+        "recent_purchase_orders": purchase_orders,
         "recent_suppliers": supplier_payload.get("rows", []),
         "supplier_pagination": supplier_payload,
         "committees": _get_committees(),
@@ -675,6 +686,12 @@ def _can_approve_requisition(permissions=None):
     return bool(requisition_permission.get("can_view") and requisition_permission.get("allow_manage"))
 
 
+def _can_create_purchase_order(permissions=None):
+    permissions = permissions or _get_view_permissions()
+    purchase_order_permission = permissions.get("purchase-orders", {})
+    return bool(purchase_order_permission.get("can_view") and purchase_order_permission.get("allow_create") and frappe.has_permission("Purchase Order", "create"))
+
+
 def _can_view_area(view_key, permissions=None):
     if _is_admin():
         return True
@@ -859,6 +876,38 @@ def _get_recent_supplier_quotations(company=None):
     for row in rows:
         row["request_for_quotation"] = rfq_map.get(row.name)
         row["status_color"] = _quotation_status_color(row.get("submission_status") or row.get("status"))
+    return rows
+
+
+def _get_recent_purchase_orders(company=None):
+    fields = [
+        "name",
+        "supplier",
+        "company",
+        "status",
+        "docstatus",
+        "transaction_date",
+        "schedule_date",
+        "grand_total",
+        "currency",
+        "per_received",
+        "per_billed",
+        "modified",
+    ]
+    filters = {}
+    if company and frappe.db.has_column("Purchase Order", "company"):
+        filters["company"] = company
+
+    rows = frappe.db.get_all(
+        "Purchase Order",
+        filters=filters,
+        fields=fields,
+        order_by="modified desc",
+        limit=30,
+    )
+    rows = [row for row in rows if frappe.has_permission("Purchase Order", "read", row.name)]
+    for row in rows:
+        row["status_color"] = _document_status_color(row.get("status"), row.get("docstatus"))
     return rows
 
 
@@ -1068,11 +1117,12 @@ def _enrich_opening_tasks(rows):
         row["opening_stage"] = get_supplier_quotation_opening_stage(row.reference_name) if get_supplier_quotation_opening_stage else None
 
 
-def _get_summary(company, rfqs, requisitions, supplier_quotations):
+def _get_summary(company, rfqs, requisitions, supplier_quotations, purchase_orders=None):
     submitted_rfqs = sum(1 for row in rfqs if row.docstatus == 1)
     due_for_opening = sum(1 for row in rfqs if row.docstatus == 1 and _is_due_for_opening(row))
     pending_requisitions = _get_pending_requisition_count(company)
     pending_requisition_approvals = _get_pending_requisition_approval_count(company)
+    purchase_orders = purchase_orders or []
     return {
         "pending_requisitions": pending_requisitions,
         "pending_requisition_approvals": pending_requisition_approvals,
@@ -1082,10 +1132,22 @@ def _get_summary(company, rfqs, requisitions, supplier_quotations):
         "sealed_supplier_quotations": sum(1 for row in supplier_quotations if row.get("submission_status") == "Pending"),
         "technical_opened_quotations": sum(1 for row in supplier_quotations if row.get("submission_status") == "Technical Opened"),
         "commercial_opened_quotations": sum(1 for row in supplier_quotations if row.get("submission_status") == "Open"),
+        "purchase_orders": len(purchase_orders),
+        "open_purchase_orders": _get_open_purchase_order_count(company),
         "suppliers": frappe.db.count("Supplier"),
     }
 
 
+
+
+def _get_open_purchase_order_count(company=None):
+    filters = {"docstatus": 1, "status": ["not in", ["Completed", "Closed", "Cancelled"]]}
+    if company and frappe.db.has_column("Purchase Order", "company"):
+        filters["company"] = company
+    try:
+        return frappe.db.count("Purchase Order", filters=filters)
+    except Exception:
+        return 0
 
 
 def _get_pending_requisition_count(company=None):

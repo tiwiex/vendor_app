@@ -49,6 +49,7 @@ class CPConsole {
 			{ key: "requisitions", group: "Procurement", label: __("Requisition"), route: ["List", "Material Request"] },
 			{ key: "rfqs", group: "Procurement", label: __("RFQs"), route: ["List", "Request for Quotation"] },
 			{ key: "supplier-quotations", group: "Procurement", label: __("Supplier Quotations"), route: ["List", "Supplier Quotation"] },
+			{ key: "purchase-orders", group: "Procurement", label: __("Purchase Orders"), route: ["List", "Purchase Order"] },
 			{ key: "suppliers", group: "Vendors", label: __("Suppliers"), route: ["List", "Supplier"] },
 			{ key: "committee", group: "Bid Opening", label: __("Committees"), route: ["List", "Committee"] },
 			{ key: "todos", group: "Bid Opening", label: __("Opening Tasks"), route: ["List", "ToDo"] },
@@ -137,6 +138,7 @@ class CPConsole {
 							</label>
 							<button class="btn btn-primary cp-console-new-requisition hide" type="button">${__("New Requisition")}</button>
 							<button class="btn btn-primary cp-console-new-rfq hide" type="button">${__("New RFQ")}</button>
+							<button class="btn btn-primary cp-console-new-po hide" type="button">${__("New PO")}</button>
 							<button class="btn btn-primary cp-console-new-supplier hide" type="button">${__("New Supplier")}</button>
 							<button class="btn btn-default cp-console-switch-user hide" type="button">${__("Switch User")}</button>
 							<button class="btn btn-default cp-console-open-full" type="button">${__("Open List")}</button>
@@ -177,6 +179,7 @@ class CPConsole {
 			requisitions: summary.pending_requisition_approvals || summary.pending_requisitions,
 			rfqs: summary.submitted_rfqs,
 			"supplier-quotations": summary.sealed_supplier_quotations,
+			"purchase-orders": summary.open_purchase_orders,
 			todos: (this.data.my_opening_tasks || []).length,
 			committee: summary.rfqs_due_for_opening,
 			suppliers: summary.suppliers,
@@ -204,6 +207,7 @@ class CPConsole {
 		this.wrapper.on("scroll", ".cp-console-table-wrap", frappe.utils.debounce((event) => this.maybe_auto_load_more_suppliers(event.currentTarget), 120));
 		this.wrapper.on("click", ".cp-console-new-requisition", () => this.open_new_requisition());
 		this.wrapper.on("click", ".cp-console-new-rfq", () => this.open_new_rfq());
+		this.wrapper.on("click", ".cp-console-new-po", () => this.open_new_purchase_order());
 		this.wrapper.on("click", ".cp-console-new-supplier", () => this.open_new_supplier());
 		this.wrapper.on("click", ".cp-console-switch-user", () => this.open_switch_user_dialog());
 		this.wrapper.on("change", ".cp-console-only-switch-suppliers", (event) => {
@@ -276,6 +280,7 @@ class CPConsole {
 			"Material Request",
 			"Request for Quotation",
 			"Supplier Quotation",
+			"Purchase Order",
 			"Committee",
 			"ToDo",
 			"RFQ Opening Settings",
@@ -342,7 +347,7 @@ class CPConsole {
 			return;
 		}
 
-		const activeViews = ["dashboard", "rfqs", "supplier-quotations", "committee", "todos", "settings"];
+		const activeViews = ["dashboard", "rfqs", "supplier-quotations", "purchase-orders", "committee", "todos", "settings"];
 		if (activeViews.includes(this.currentView)) {
 			this.refresh({ silent: true });
 		}
@@ -371,6 +376,7 @@ class CPConsole {
 				this.data = r.message || {};
 				this.supplierPayload = this.data.supplier_pagination || { rows: this.data.recent_suppliers || [], has_more: false, next_start: (this.data.recent_suppliers || []).length };
 				this.wrapper.find(".cp-console-new-rfq").toggleClass("hide", !this.data.can_create_rfq);
+				this.wrapper.find(".cp-console-new-po").toggleClass("hide", true);
 				this.wrapper.find(".cp-console-new-requisition").toggleClass("hide", true);
 				this.wrapper.find(".cp-console-switch-user").toggleClass("hide", !this.data.can_switch_user);
 				this.wrapper.find(".cp-console-updated").text((frappe.datetime.now_datetime && frappe.datetime.now_datetime()) || frappe.datetime.nowdate());
@@ -404,6 +410,7 @@ class CPConsole {
 		this.wrapper.find(".cp-console-open-full").toggleClass("hide", !view.route);
 		this.wrapper.find(".cp-console-new-requisition").toggleClass("hide", !(this.data && view.key === "requisitions" && this.data.can_create_requisition));
 		this.wrapper.find(".cp-console-new-rfq").toggleClass("hide", !(this.data && view.key === "rfqs" && this.data.can_create_rfq));
+		this.wrapper.find(".cp-console-new-po").toggleClass("hide", !(this.data && view.key === "purchase-orders" && this.data.can_create_purchase_order));
 		this.wrapper.find(".cp-console-new-supplier").toggleClass("hide", !(this.data && view.key === "suppliers" && this.can_action("suppliers", "allow_create")));
 		this.wrapper.find(".cp-console-switch-suppliers-filter").toggleClass("hide", view.key !== "suppliers");
 		this.wrapper.find(".cp-console-only-switch-suppliers").prop("checked", !!this.onlySwitchSuppliers);
@@ -412,6 +419,7 @@ class CPConsole {
 		if (view.key === "requisitions") return this.render_table(this.get_filtered(this.data.recent_requisitions || []), this.requisition_columns());
 		if (view.key === "rfqs") return this.render_table(this.get_filtered(this.data.recent_rfqs || []), this.rfq_columns());
 		if (view.key === "supplier-quotations") return this.render_table(this.get_filtered(this.data.recent_supplier_quotations || []), this.sq_columns());
+		if (view.key === "purchase-orders") return this.render_table(this.get_filtered(this.data.recent_purchase_orders || []), this.purchase_order_columns());
 		if (view.key === "suppliers") return this.render_suppliers_view();
 		if (view.key === "requirements") return this.load_requirements();
 		if (view.key === "committee") return this.render_committees_view();
@@ -425,6 +433,7 @@ class CPConsole {
 			requisitions: __("Recent Material Request records used as procurement requisitions across departments."),
 			rfqs: __("Recent Request for Quotation records and bid-opening state."),
 			"supplier-quotations": __("Recent supplier responses and sealed/opened status."),
+			"purchase-orders": __("Recent Purchase Orders, fulfilment status, and downstream procurement consolidation."),
 			suppliers: __("Recently updated supplier records."),
 			committee: __("Create and maintain bid-opening committees and member counts."),
 			todos: __("Your assigned bid-opening actions."),
@@ -447,6 +456,7 @@ class CPConsole {
 			["sealed-quotations", __("Sealed Quotations"), summary.sealed_supplier_quotations || 0, __("Submitted bids still protected")],
 			["technical-opened", __("Technical Opened"), summary.technical_opened_quotations || 0, __("Commercial values remain sealed")],
 			["commercial-opened", __("Commercial Opened"), summary.commercial_opened_quotations || 0, __("Ready for comparison and evaluation")],
+			["open-purchase-orders", __("Open POs"), summary.open_purchase_orders || 0, __("Submitted purchase orders not fully closed")],
 			["suppliers", __("Suppliers"), summary.suppliers || 0, __("Supplier master records")],
 		];
 		this.set_content(`
@@ -630,6 +640,19 @@ class CPConsole {
 			{ label: __("RFQ"), key: "request_for_quotation" },
 			{ label: __("Bid Status"), render: (row) => this.status_pill(row.submission_status || row.status, row.status_color || "gray") },
 			{ label: __("Total"), render: (row) => this.can_show_quotation_total(row) ? this.money(row.grand_total, row.currency) : this.status_pill(__("Commercial Sealed"), "orange") },
+		];
+	}
+
+	purchase_order_columns() {
+		return [
+			{ label: __("Purchase Order"), render: (row) => `<button class="btn btn-xs btn-default" data-form-modal="Purchase Order" data-name="${this.escape(row.name)}">${this.escape(row.name)}</button>` },
+			{ label: __("Supplier"), key: "supplier" },
+			{ label: __("Date"), key: "transaction_date" },
+			{ label: __("Required By"), key: "schedule_date" },
+			{ label: __("Status"), render: (row) => this.status_pill(row.status || __("Draft"), row.status_color || "gray") },
+			{ label: __("Received"), render: (row) => `${this.escape(this.format_percent(row.per_received))}` },
+			{ label: __("Billed"), render: (row) => `${this.escape(this.format_percent(row.per_billed))}` },
+			{ label: __("Total"), render: (row) => this.money(row.grand_total, row.currency) },
 		];
 	}
 
@@ -1007,6 +1030,14 @@ class CPConsole {
 		this.open_backend_form_modal("Request for Quotation", null, null, { isNew: true });
 	}
 
+	open_new_purchase_order() {
+		if (this.data && !this.data.can_create_purchase_order) {
+			frappe.msgprint({ message: __("You do not have permission to create Purchase Order."), indicator: "red" });
+			return;
+		}
+		this.open_backend_form_modal("Purchase Order", null, null, { isNew: true });
+	}
+
 	open_new_supplier() {
 		if (!(this.data && this.can_action("suppliers", "allow_create"))) {
 			frappe.msgprint({ message: __("You do not have permission to create Supplier records."), indicator: "red" });
@@ -1079,6 +1110,7 @@ class CPConsole {
 			"sealed-quotations": { title: __("Sealed Supplier Quotations"), rows: (this.data.recent_supplier_quotations || []).filter((row) => row.submission_status === "Pending"), columns: this.sq_columns(), route: "List/Supplier Quotation" },
 			"technical-opened": { title: __("Technical Opened Quotations"), rows: (this.data.recent_supplier_quotations || []).filter((row) => row.submission_status === "Technical Opened"), columns: this.sq_columns(), route: "List/Supplier Quotation" },
 			"commercial-opened": { title: __("Commercial Opened Quotations"), rows: (this.data.recent_supplier_quotations || []).filter((row) => row.submission_status === "Open"), columns: this.sq_columns(), route: "List/Supplier Quotation" },
+			"open-purchase-orders": { title: __("Open Purchase Orders"), rows: (this.data.recent_purchase_orders || []).filter((row) => row.docstatus === 1 && !["Completed", "Closed", "Cancelled"].includes(row.status)), columns: this.purchase_order_columns(), route: "List/Purchase Order" },
 			suppliers: { title: __("Recent Suppliers"), rows: this.data.recent_suppliers || [], columns: this.supplier_columns(), route: "List/Supplier" },
 			"pending-requisition-approvals": { title: __("Requisitions Awaiting Approval"), rows: (this.data.recent_requisitions || []).filter((row) => row.approval_state === "Pending Approval"), columns: this.requisition_columns(), route: "List/Material Request" },
 		}[key];
@@ -1685,6 +1717,11 @@ class CPConsole {
 
 	status_pill(label, color) {
 		return `<span class="cp-console-pill ${this.escape(color || "gray")}">${this.escape(label || "-")}</span>`;
+	}
+
+	format_percent(value) {
+		const number = Number(value || 0);
+		return `${number.toFixed(number % 1 ? 1 : 0)}%`;
 	}
 
 	money(value, currency) {

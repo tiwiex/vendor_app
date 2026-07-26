@@ -40,6 +40,14 @@ DEFAULT_CONSOLE_PERMISSIONS = [
 		"allowed_roles": "Vendor Evaluator, Vendor Bid Opening Committee, Vendor Bid Unsealer, Purchase Manager, System Manager",
 	},
 	{
+		"view_key": "purchase-orders",
+		"label": "Purchase Orders",
+		"allowed_roles": "Vendor C&P Officer, Purchase User, Purchase Manager, System Manager",
+		"create_roles": "Vendor C&P Officer, Purchase User, Purchase Manager, System Manager",
+		"edit_roles": "Vendor C&P Officer, Purchase User, Purchase Manager, System Manager",
+		"allow_create": 1,
+	},
+	{
 		"view_key": "suppliers",
 		"label": "Suppliers",
 		"allowed_roles": "Vendor C&P Officer, Vendor Evaluator, Purchase Manager, System Manager",
