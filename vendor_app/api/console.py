@@ -145,7 +145,7 @@ def approve_requisition(name):
     _ensure_requisition_fields()
     if doc.docstatus != 1:
         frappe.throw(_("Only submitted Material Requests can be approved."))
-    state = doc.get("custom_requisition_approval_state") or _default_requisition_state(doc)
+    state = _effective_requisition_state(doc)
     if state == "Approved":
         return {"status": "Approved", "message": _("Requisition is already approved.")}
     if state == "Returned":
@@ -247,6 +247,7 @@ def get_requisition_items(name):
 
     doc = frappe.get_doc("Material Request", name)
     doc.check_permission("read")
+    requester = _get_requester_profile(doc.owner)
     items = frappe.get_all(
         "Material Request Item",
         filters={"parent": name},
@@ -256,11 +257,18 @@ def get_requisition_items(name):
     rfq_qty = _get_rfq_qty_by_mr_item([row.name for row in items])
     po_qty = _get_po_qty_by_mr_item([row.name for row in items])
     rows = []
+    requested_total = 0
+    remaining_total = 0
+    sourced_lines = 0
     for row in items:
         requested_qty = row.qty or 0
         row_rfq_qty = rfq_qty.get(row.name, 0)
         row_po_qty = po_qty.get(row.name, 0)
         remaining_qty = max(requested_qty - max(row_rfq_qty, row_po_qty, row.ordered_qty or 0), 0)
+        requested_total += requested_qty
+        remaining_total += remaining_qty
+        if remaining_qty < requested_qty:
+            sourced_lines += 1
         rows.append(
             {
                 "name": row.name,
@@ -280,14 +288,95 @@ def get_requisition_items(name):
             }
         )
 
+    sourced_total = max(requested_total - remaining_total, 0)
     return {
         "name": doc.name,
         "status": doc.status,
-        "approval_state": doc.get("custom_requisition_approval_state") or _default_requisition_state(doc),
+        "approval_state": _effective_requisition_state(doc),
         "transaction_date": doc.transaction_date,
         "schedule_date": doc.schedule_date,
         "material_request_type": doc.material_request_type,
+        "requester": requester.get("label"),
+        "requester_email": requester.get("email"),
+        "requester_department": requester.get("department"),
+        "sourcing_status": _requisition_overall_sourcing_status(requested_total, remaining_total),
+        "sourced_lines": sourced_lines,
+        "open_lines": len(rows) - sourced_lines,
+        "sourced_qty": sourced_total,
+        "remaining_qty": remaining_total,
         "items": rows,
+    }
+
+
+@frappe.whitelist()
+def get_requisition_item_pool(company=None, search=None, limit_start=0, limit=100, include_fully_sourced=0):
+    if not _can_view_area("requisitions"):
+        frappe.throw(_("You do not have permission to view requisitions."), frappe.PermissionError)
+
+    limit_start = max(cint(limit_start), 0)
+    limit = max(min(cint(limit) or 100, 200), 1)
+    include_fully_sourced = cint(include_fully_sourced)
+    conditions = [
+        "mr.docstatus = 1",
+        "mr.status != 'Stopped'",
+        "mr.material_request_type = 'Purchase'",
+        "mr.per_ordered < 99.99",
+    ]
+    values = {"limit_start": limit_start, "limit": limit + 1}
+    if company and frappe.db.has_column("Material Request", "company"):
+        conditions.append("mr.company = %(company)s")
+        values["company"] = company
+    has_approval_column = frappe.db.has_column("Material Request", "custom_requisition_approval_state")
+    approval_select = "mr.custom_requisition_approval_state" if has_approval_column else "NULL as custom_requisition_approval_state"
+    if has_approval_column:
+        conditions.append("coalesce(mr.custom_requisition_approval_state, '') in ('', 'Approved')")
+    if search:
+        conditions.append(
+            "(mr.name like %(search)s or mri.item_code like %(search)s or mri.item_name like %(search)s or mri.description like %(search)s)"
+        )
+        values["search"] = f"%{search}%"
+
+    rows = frappe.db.sql(
+        f"""
+        SELECT
+            mri.name,
+            mri.parent as material_request,
+            mri.idx,
+            mri.item_code,
+            mri.item_name,
+            mri.description,
+            mri.qty,
+            mri.ordered_qty,
+            mri.received_qty,
+            mri.uom,
+            mri.schedule_date,
+            mr.company,
+            mr.status as requisition_status,
+            mr.transaction_date,
+            mr.owner,
+            {approval_select}
+        FROM `tabMaterial Request Item` mri
+        INNER JOIN `tabMaterial Request` mr ON mr.name = mri.parent
+        WHERE {" AND ".join(conditions)}
+        ORDER BY mr.transaction_date desc, mr.modified desc, mri.idx asc
+        LIMIT %(limit)s OFFSET %(limit_start)s
+        """,
+        values,
+        as_dict=True,
+    )
+    rows = [row for row in rows if frappe.has_permission("Material Request", "read", row.material_request)]
+    enriched = _enrich_requisition_item_rows(rows)
+    if not include_fully_sourced:
+        enriched = [row for row in enriched if row["remaining_qty"] > 0]
+    has_more = len(enriched) > limit
+    enriched = enriched[:limit]
+    return {
+        "rows": enriched,
+        "limit": limit,
+        "limit_start": limit_start,
+        "next_start": limit_start + len(enriched),
+        "has_more": has_more,
+        "search": search or "",
     }
 
 
@@ -310,6 +399,29 @@ def generate_rfq_from_requisition(name, preview=0):
         frappe.throw(_("No remaining requisition items are available for RFQ."))
 
     rfq.rfq_title = rfq.get("rfq_title") or _("RFQ for {0}").format(name)
+    if cint(preview):
+        return _rfq_generation_response(rfq, preview=True)
+
+    rfq.insert()
+    frappe.db.commit()
+    return _rfq_generation_response(rfq, preview=False)
+
+
+@frappe.whitelist()
+def generate_rfq_from_requisition_items(items, preview=0):
+    if not _can_create_rfq():
+        frappe.throw(_("You do not have permission to create Request for Quotation."), frappe.PermissionError)
+
+    if isinstance(items, str):
+        items = frappe.parse_json(items)
+    item_names = [item for item in (items or []) if item]
+    if not item_names:
+        frappe.throw(_("Select at least one requisition item."))
+
+    rfq = _make_rfq_from_requisition_items(item_names)
+    if not rfq.get("items"):
+        frappe.throw(_("No remaining selected requisition items are available for RFQ."))
+    rfq.rfq_title = rfq.get("rfq_title") or _("RFQ from selected requisition items")
     if cint(preview):
         return _rfq_generation_response(rfq, preview=True)
 
@@ -717,6 +829,33 @@ def _ensure_user_role(user, role):
         user_doc.save(ignore_permissions=True)
 
 
+def _get_requester_profile(user):
+    profile = {
+        "user": user,
+        "label": user,
+        "email": user,
+        "department": None,
+    }
+    if not user:
+        return profile
+
+    user_row = frappe.db.get_value("User", user, ["full_name", "email"], as_dict=True) or {}
+    profile["label"] = user_row.get("full_name") or user
+    profile["email"] = user_row.get("email") or user
+
+    if frappe.db.exists("DocType", "Employee") and frappe.db.has_column("Employee", "user_id"):
+        employee_fields = ["name", "employee_name"]
+        if frappe.db.has_column("Employee", "department"):
+            employee_fields.append("department")
+        employee = frappe.db.get_value("Employee", {"user_id": user}, employee_fields, as_dict=True) or {}
+        if employee.get("employee_name"):
+            profile["label"] = employee.employee_name
+        if employee.get("department"):
+            profile["department"] = employee.department
+
+    return profile
+
+
 def _can_manage_setup(permissions=None):
     if _is_admin():
         return True
@@ -931,7 +1070,7 @@ def _get_recent_requisitions(company=None):
     rows = [row for row in rows if frappe.has_permission("Material Request", "read", row.name)]
     for row in rows:
         row["title"] = row.name
-        row["approval_state"] = row.get("custom_requisition_approval_state") or _default_requisition_state(row)
+        row["approval_state"] = _effective_requisition_state(row)
         row["approval_color"] = _requisition_approval_color(row.get("approval_state"))
         row["status_color"] = _document_status_color(row.get("status"), row.get("docstatus"))
     return rows
@@ -952,6 +1091,91 @@ def _rfq_generation_response(rfq, preview=False):
             for row in rfq.get("items")
         ],
     }
+
+
+def _enrich_requisition_item_rows(rows):
+    rfq_qty = _get_rfq_qty_by_mr_item([row.name for row in rows])
+    po_qty = _get_po_qty_by_mr_item([row.name for row in rows])
+    request_statuses = _get_material_request_sourcing_statuses([row.material_request for row in rows])
+    enriched = []
+    for row in rows:
+        requested_qty = row.qty or 0
+        row_rfq_qty = rfq_qty.get(row.name, 0)
+        row_po_qty = po_qty.get(row.name, 0)
+        remaining_qty = max(requested_qty - max(row_rfq_qty, row_po_qty, row.ordered_qty or 0), 0)
+        row.update(
+            {
+                "approval_state": _effective_requisition_state(row),
+                "rfq_qty": row_rfq_qty,
+                "po_qty": row_po_qty,
+                "ordered_qty": row.ordered_qty or 0,
+                "received_qty": row.received_qty or 0,
+                "remaining_qty": remaining_qty,
+                "sourcing_status": _requisition_item_sourcing_status(requested_qty, row_rfq_qty, row_po_qty, row.ordered_qty or 0),
+                "requisition_sourcing_status": request_statuses.get(row.material_request),
+            }
+        )
+        enriched.append(row)
+    return enriched
+
+
+def _make_rfq_from_requisition_items(item_names):
+    item_names = list(dict.fromkeys(item_names))
+    rows = frappe.get_all(
+        "Material Request Item",
+        filters={"name": ["in", item_names]},
+        fields=["name", "parent"],
+        order_by="parent asc, idx asc",
+    )
+    if not rows:
+        frappe.throw(_("Selected requisition items were not found."))
+
+    selected = {row.name for row in rows}
+    by_mr = {}
+    for row in rows:
+        by_mr.setdefault(row.parent, []).append(row.name)
+
+    rfq = None
+    for mr_name, selected_items in by_mr.items():
+        mr = frappe.get_doc("Material Request", mr_name)
+        mr.check_permission("read")
+        if mr.docstatus != 1 or mr.material_request_type != "Purchase":
+            continue
+        mapped = make_request_for_quotation(mr_name)
+        filtered_items = [row for row in mapped.get("items") if row.material_request_item in selected]
+        if not filtered_items:
+            continue
+        if rfq is None:
+            rfq = mapped
+            rfq.set("items", filtered_items)
+        else:
+            for row in filtered_items:
+                rfq.append("items", _rfq_item_payload(row))
+
+    if rfq is None:
+        frappe.throw(_("No remaining selected requisition items are available for RFQ."))
+    return rfq
+
+
+def _rfq_item_payload(row):
+    fields = [
+        "item_code",
+        "item_name",
+        "schedule_date",
+        "description",
+        "item_group",
+        "qty",
+        "stock_uom",
+        "uom",
+        "conversion_factor",
+        "stock_qty",
+        "warehouse",
+        "material_request",
+        "material_request_item",
+        "project_name",
+        "page_break",
+    ]
+    return {field: row.get(field) for field in fields if row.get(field) is not None}
 
 
 def _get_rfq_qty_by_mr_item(material_request_items):
@@ -994,13 +1218,52 @@ def _get_po_qty_by_mr_item(material_request_items):
     return {row.material_request_item: row.qty or 0 for row in rows}
 
 
+def _get_material_request_sourcing_statuses(material_requests):
+    material_requests = list(dict.fromkeys([item for item in material_requests if item]))
+    if not material_requests:
+        return {}
+
+    rows = frappe.get_all(
+        "Material Request Item",
+        filters={"parent": ["in", material_requests]},
+        fields=["name", "parent", "qty", "ordered_qty"],
+    )
+    if not rows:
+        return {}
+
+    rfq_qty = _get_rfq_qty_by_mr_item([row.name for row in rows])
+    po_qty = _get_po_qty_by_mr_item([row.name for row in rows])
+    totals = {}
+    for row in rows:
+        requested_qty = row.qty or 0
+        sourced_qty = max(rfq_qty.get(row.name, 0), po_qty.get(row.name, 0), row.ordered_qty or 0)
+        bucket = totals.setdefault(row.parent, {"requested": 0, "remaining": 0})
+        bucket["requested"] += requested_qty
+        bucket["remaining"] += max(requested_qty - sourced_qty, 0)
+
+    return {
+        material_request: _requisition_overall_sourcing_status(values["requested"], values["remaining"])
+        for material_request, values in totals.items()
+    }
+
+
 def _requisition_item_sourcing_status(requested_qty, rfq_qty, po_qty, ordered_qty):
     sourced_qty = max(rfq_qty or 0, po_qty or 0, ordered_qty or 0)
     if not sourced_qty:
-        return "Not Started"
+        return "Open Balance"
     if sourced_qty >= (requested_qty or 0):
         return "Fully Sourced"
     return "Partially Sourced"
+
+
+def _requisition_overall_sourcing_status(requested_qty, remaining_qty):
+    if not requested_qty:
+        return "No Items"
+    if remaining_qty <= 0:
+        return "Fully Sourced"
+    if remaining_qty < requested_qty:
+        return "Partly Sourced"
+    return "Not Sourced"
 
 
 def _get_recent_supplier_quotations(company=None):
@@ -1410,6 +1673,14 @@ def _default_requisition_state(doc_or_row):
     return "Draft"
 
 
+def _effective_requisition_state(doc_or_row):
+    state = doc_or_row.get("custom_requisition_approval_state") if hasattr(doc_or_row, "get") else None
+    fallback = _default_requisition_state(doc_or_row)
+    if fallback == "Pending Approval" and state in (None, "", "Draft"):
+        return "Pending Approval"
+    return state or fallback
+
+
 def _requisition_approval_color(state):
     return {
         "Approved": "green",
@@ -1425,7 +1696,7 @@ def _get_pending_requisition_approval_count(company=None):
     if company and frappe.db.has_column("Material Request", "company"):
         filters["company"] = company
     if frappe.db.has_column("Material Request", "custom_requisition_approval_state"):
-        filters["custom_requisition_approval_state"] = ["in", ["", "Pending Approval"]]
+        filters["custom_requisition_approval_state"] = ["in", ["", "Draft", "Pending Approval"]]
     try:
         return frappe.db.count("Material Request", filters=filters)
     except Exception:
@@ -1456,7 +1727,7 @@ def _get_requisition_approvers():
 def handle_material_request_submit(doc, method=None):
     if not frappe.db.has_column("Material Request", "custom_requisition_approval_state"):
         return
-    if not doc.get("custom_requisition_approval_state"):
+    if doc.get("custom_requisition_approval_state") in (None, "", "Draft"):
         doc.db_set("custom_requisition_approval_state", "Pending Approval", update_modified=False)
     _create_requisition_approval_todos(doc)
     _email_requisition_approvers(doc)
