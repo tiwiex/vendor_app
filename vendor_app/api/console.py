@@ -6,6 +6,8 @@ import frappe
 from frappe import _
 from frappe.utils import cint, get_datetime, now_datetime, validate_email_address, get_url_to_form, escape_html
 
+from vendor_app.api.sourcing import make_request_for_quotation
+
 
 ADMIN_ROLES = {"System Manager", "Purchase Manager"}
 VENDOR_CONSOLE_ROLES = {
@@ -287,6 +289,33 @@ def get_requisition_items(name):
         "material_request_type": doc.material_request_type,
         "items": rows,
     }
+
+
+@frappe.whitelist()
+def generate_rfq_from_requisition(name, preview=0):
+    if not _can_create_rfq():
+        frappe.throw(_("You do not have permission to create Request for Quotation."), frappe.PermissionError)
+    if not name or not frappe.db.exists("Material Request", name):
+        frappe.throw(_("Select a valid Material Request."))
+
+    mr = frappe.get_doc("Material Request", name)
+    mr.check_permission("read")
+    if mr.docstatus != 1:
+        frappe.throw(_("Only submitted Material Requests can be converted to RFQ."))
+    if mr.material_request_type != "Purchase":
+        frappe.throw(_("Only Purchase Material Requests can be converted to RFQ."))
+
+    rfq = make_request_for_quotation(name)
+    if not rfq.get("items"):
+        frappe.throw(_("No remaining requisition items are available for RFQ."))
+
+    rfq.rfq_title = rfq.get("rfq_title") or _("RFQ for {0}").format(name)
+    if cint(preview):
+        return _rfq_generation_response(rfq, preview=True)
+
+    rfq.insert()
+    frappe.db.commit()
+    return _rfq_generation_response(rfq, preview=False)
 
 
 @frappe.whitelist()
@@ -906,6 +935,23 @@ def _get_recent_requisitions(company=None):
         row["approval_color"] = _requisition_approval_color(row.get("approval_state"))
         row["status_color"] = _document_status_color(row.get("status"), row.get("docstatus"))
     return rows
+
+
+def _rfq_generation_response(rfq, preview=False):
+    return {
+        "name": None if preview else rfq.name,
+        "preview": bool(preview),
+        "items": [
+            {
+                "item_code": row.item_code,
+                "qty": row.qty,
+                "uom": row.uom,
+                "material_request": row.material_request,
+                "material_request_item": row.material_request_item,
+            }
+            for row in rfq.get("items")
+        ],
+    }
 
 
 def _get_rfq_qty_by_mr_item(material_request_items):

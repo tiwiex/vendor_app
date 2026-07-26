@@ -231,6 +231,7 @@ class CPConsole {
 		this.wrapper.on("click", ".cp-console-new-committee", () => this.open_new_committee_dialog());
 		this.wrapper.on("click", "[data-summary]", (event) => this.open_summary_modal($(event.currentTarget).data("summary")));
 		this.wrapper.on("click", "[data-requisition-items]", (event) => this.open_requisition_items_modal($(event.currentTarget).data("requisition-items")));
+		this.wrapper.on("click", "[data-generate-rfq]", (event) => this.generate_rfq_from_requisition($(event.currentTarget).data("generate-rfq")));
 		this.wrapper.on("click", ".cp-console-open-bid", (event) => this.handle_open_bid_action(event));
 		this.wrapper.on("click", "[data-requisition-approve]", (event) => this.approve_requisition($(event.currentTarget).data("requisition-approve")));
 		this.wrapper.on("click", "[data-requisition-return]", (event) => this.return_requisition($(event.currentTarget).data("requisition-return")));
@@ -1177,11 +1178,34 @@ class CPConsole {
 			<div class="cp-console-modal-grid">
 				<section>${this.render_key_values(keyValues)}</section>
 				<section class="cp-console-modal-actions">
+					${this.data && this.data.can_create_rfq ? `<button class="btn btn-primary" data-generate-rfq="${this.escape(payload.name)}">${__("Generate RFQ from Balance")}</button>` : ""}
 					<button class="btn btn-default" data-form-modal="Material Request" data-name="${this.escape(payload.name)}">${__("Open Requisition")}</button>
 				</section>
 			</div>
 			${this.render_modal_table(payload.items || [], columns)}
 		`;
+	}
+
+	generate_rfq_from_requisition(name, sourceDialog) {
+		if (!name) return;
+		frappe.confirm(
+			__("Create a draft RFQ from the remaining unsourced items in {0}?", [name]),
+			() => {
+				frappe.call({
+					method: "vendor_app.api.console.generate_rfq_from_requisition",
+					args: { name },
+					freeze: true,
+					freeze_message: __("Generating RFQ"),
+					callback: (r) => {
+						const rfq = r.message || {};
+						if (!rfq.name) return;
+						frappe.show_alert({ message: __("Draft RFQ {0} created", [rfq.name]), indicator: "green" });
+						this.refresh({ silent: true });
+						this.open_backend_form_modal("Request for Quotation", rfq.name, sourceDialog);
+					},
+				});
+			}
+		);
 	}
 
 	open_rfq_modal(name) {
@@ -1449,6 +1473,7 @@ class CPConsole {
 		});
 		dialog.$wrapper.on("click.cp-console", "[data-committee-setup]", (event) => this.open_committee_setup_dialog($(event.currentTarget).data("committee-setup"), dialog));
 		dialog.$wrapper.on("click.cp-console", "[data-supplier-portal-setup]", (event) => this.open_supplier_portal_setup_dialog($(event.currentTarget).data("supplier-portal-setup"), dialog));
+		dialog.$wrapper.on("click.cp-console", "[data-generate-rfq]", (event) => this.generate_rfq_from_requisition($(event.currentTarget).data("generate-rfq"), dialog));
 		dialog.$wrapper.on("click.cp-console", ".cp-console-open-bid", (event) => this.handle_open_bid_action(event, dialog));
 		dialog.$wrapper.on("click.cp-console", ".cp-console-expand-form", (event) => this.toggle_form_modal_size(dialog, event.currentTarget));
 	}
