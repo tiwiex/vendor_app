@@ -1147,6 +1147,7 @@ class CPConsole {
 		});
 		dialog.fields_dict.body.$wrapper.html(`<div class="cp-console-empty">${__("Loading requisition items...")}</div>`);
 		dialog.show();
+		this.bind_dialog_events(dialog);
 		frappe.call({
 			method: "vendor_app.api.console.get_requisition_items",
 			args: { name },
@@ -1178,8 +1179,8 @@ class CPConsole {
 			<div class="cp-console-modal-grid">
 				<section>${this.render_key_values(keyValues)}</section>
 				<section class="cp-console-modal-actions">
-					${this.data && this.data.can_create_rfq ? `<button class="btn btn-primary" data-generate-rfq="${this.escape(payload.name)}">${__("Generate RFQ from Balance")}</button>` : ""}
-					<button class="btn btn-default" data-form-modal="Material Request" data-name="${this.escape(payload.name)}">${__("Open Requisition")}</button>
+					${this.data && this.data.can_create_rfq ? `<button class="btn btn-primary" type="button" data-generate-rfq="${this.escape(payload.name)}">${__("Generate RFQ from Balance")}</button>` : ""}
+					<button class="btn btn-default" type="button" data-form-modal="Material Request" data-name="${this.escape(payload.name)}">${__("Open Requisition")}</button>
 				</section>
 			</div>
 			${this.render_modal_table(payload.items || [], columns)}
