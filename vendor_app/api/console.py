@@ -237,6 +237,59 @@ def get_suppliers(search=None, limit_start=0, limit=50, only_switch_users=0):
 
 
 @frappe.whitelist()
+def get_requisition_items(name):
+    if not _can_view_area("requisitions"):
+        frappe.throw(_("You do not have permission to view requisitions."), frappe.PermissionError)
+    if not name or not frappe.db.exists("Material Request", name):
+        frappe.throw(_("Select a valid Material Request."))
+
+    doc = frappe.get_doc("Material Request", name)
+    doc.check_permission("read")
+    items = frappe.get_all(
+        "Material Request Item",
+        filters={"parent": name},
+        fields=["name", "idx", "item_code", "item_name", "description", "qty", "ordered_qty", "received_qty", "uom", "schedule_date"],
+        order_by="idx asc",
+    )
+    rfq_qty = _get_rfq_qty_by_mr_item([row.name for row in items])
+    po_qty = _get_po_qty_by_mr_item([row.name for row in items])
+    rows = []
+    for row in items:
+        requested_qty = row.qty or 0
+        row_rfq_qty = rfq_qty.get(row.name, 0)
+        row_po_qty = po_qty.get(row.name, 0)
+        remaining_qty = max(requested_qty - max(row_rfq_qty, row_po_qty, row.ordered_qty or 0), 0)
+        rows.append(
+            {
+                "name": row.name,
+                "idx": row.idx,
+                "item_code": row.item_code,
+                "item_name": row.item_name,
+                "description": row.description,
+                "qty": requested_qty,
+                "uom": row.uom,
+                "schedule_date": row.schedule_date,
+                "rfq_qty": row_rfq_qty,
+                "po_qty": row_po_qty,
+                "ordered_qty": row.ordered_qty or 0,
+                "received_qty": row.received_qty or 0,
+                "remaining_qty": remaining_qty,
+                "sourcing_status": _requisition_item_sourcing_status(requested_qty, row_rfq_qty, row_po_qty, row.ordered_qty or 0),
+            }
+        )
+
+    return {
+        "name": doc.name,
+        "status": doc.status,
+        "approval_state": doc.get("custom_requisition_approval_state") or _default_requisition_state(doc),
+        "transaction_date": doc.transaction_date,
+        "schedule_date": doc.schedule_date,
+        "material_request_type": doc.material_request_type,
+        "items": rows,
+    }
+
+
+@frappe.whitelist()
 def switch_console_user(user, reason=None):
     if not _can_switch_user():
         frappe.throw(_("You do not have permission to switch users."), frappe.PermissionError)
@@ -853,6 +906,55 @@ def _get_recent_requisitions(company=None):
         row["approval_color"] = _requisition_approval_color(row.get("approval_state"))
         row["status_color"] = _document_status_color(row.get("status"), row.get("docstatus"))
     return rows
+
+
+def _get_rfq_qty_by_mr_item(material_request_items):
+    material_request_items = [item for item in material_request_items if item]
+    if not material_request_items:
+        return {}
+    rows = frappe.db.sql(
+        """
+        SELECT rqi.material_request_item, sum(coalesce(rqi.qty, 0)) as qty
+        FROM `tabRequest for Quotation Item` rqi
+        INNER JOIN `tabRequest for Quotation` rfq ON rfq.name = rqi.parent
+        WHERE rqi.material_request_item in %(items)s
+            AND rfq.docstatus < 2
+            AND coalesce(rfq.status, '') != 'Cancelled'
+        GROUP BY rqi.material_request_item
+        """,
+        {"items": tuple(material_request_items)},
+        as_dict=True,
+    )
+    return {row.material_request_item: row.qty or 0 for row in rows}
+
+
+def _get_po_qty_by_mr_item(material_request_items):
+    material_request_items = [item for item in material_request_items if item]
+    if not material_request_items:
+        return {}
+    rows = frappe.db.sql(
+        """
+        SELECT poi.material_request_item, sum(coalesce(poi.qty, 0)) as qty
+        FROM `tabPurchase Order Item` poi
+        INNER JOIN `tabPurchase Order` po ON po.name = poi.parent
+        WHERE poi.material_request_item in %(items)s
+            AND po.docstatus < 2
+            AND coalesce(po.status, '') != 'Cancelled'
+        GROUP BY poi.material_request_item
+        """,
+        {"items": tuple(material_request_items)},
+        as_dict=True,
+    )
+    return {row.material_request_item: row.qty or 0 for row in rows}
+
+
+def _requisition_item_sourcing_status(requested_qty, rfq_qty, po_qty, ordered_qty):
+    sourced_qty = max(rfq_qty or 0, po_qty or 0, ordered_qty or 0)
+    if not sourced_qty:
+        return "Not Started"
+    if sourced_qty >= (requested_qty or 0):
+        return "Fully Sourced"
+    return "Partially Sourced"
 
 
 def _get_recent_supplier_quotations(company=None):

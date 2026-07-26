@@ -230,6 +230,7 @@ class CPConsole {
 		this.wrapper.on("click", "[data-supplier-portal-setup]", (event) => this.open_supplier_portal_setup_dialog($(event.currentTarget).data("supplier-portal-setup")));
 		this.wrapper.on("click", ".cp-console-new-committee", () => this.open_new_committee_dialog());
 		this.wrapper.on("click", "[data-summary]", (event) => this.open_summary_modal($(event.currentTarget).data("summary")));
+		this.wrapper.on("click", "[data-requisition-items]", (event) => this.open_requisition_items_modal($(event.currentTarget).data("requisition-items")));
 		this.wrapper.on("click", ".cp-console-open-bid", (event) => this.handle_open_bid_action(event));
 		this.wrapper.on("click", "[data-requisition-approve]", (event) => this.approve_requisition($(event.currentTarget).data("requisition-approve")));
 		this.wrapper.on("click", "[data-requisition-return]", (event) => this.return_requisition($(event.currentTarget).data("requisition-return")));
@@ -615,7 +616,10 @@ class CPConsole {
 
 	render_requisition_actions(row) {
 		const state = row.approval_state || "Draft";
-		const buttons = [`<button class="btn btn-xs btn-default" data-form-modal="Material Request" data-name="${this.escape(row.name)}">${__("Open")}</button>`];
+		const buttons = [
+			`<button class="btn btn-xs btn-default" data-requisition-items="${this.escape(row.name)}">${__("Items")}</button>`,
+			`<button class="btn btn-xs btn-default" data-form-modal="Material Request" data-name="${this.escape(row.name)}">${__("Open")}</button>`,
+		];
 		if (this.data && this.data.can_approve_requisition && state === "Pending Approval") {
 			buttons.push(`<button class="btn btn-xs btn-primary" data-requisition-approve="${this.escape(row.name)}">${__("Approve")}</button>`);
 			buttons.push(`<button class="btn btn-xs btn-danger" data-requisition-return="${this.escape(row.name)}">${__("Return")}</button>`);
@@ -1132,6 +1136,52 @@ class CPConsole {
 		if (type === "rfq-quotations") return this.open_rfq_quotations_modal(name);
 		if (type === "rfq-tasks") return this.open_rfq_tasks_modal(name);
 		if (type === "supplier") return this.open_supplier_modal(name);
+	}
+
+	open_requisition_items_modal(name) {
+		const dialog = new frappe.ui.Dialog({
+			title: __("Requisition Items: {0}", [name]),
+			size: "extra-large",
+			fields: [{ fieldtype: "HTML", fieldname: "body" }],
+		});
+		dialog.fields_dict.body.$wrapper.html(`<div class="cp-console-empty">${__("Loading requisition items...")}</div>`);
+		dialog.show();
+		frappe.call({
+			method: "vendor_app.api.console.get_requisition_items",
+			args: { name },
+			callback: (r) => dialog.fields_dict.body.$wrapper.html(this.render_requisition_items_modal(r.message || { name, items: [] })),
+			error: () => dialog.fields_dict.body.$wrapper.html(`<div class="cp-console-empty text-danger">${__("Unable to load requisition items.")}</div>`),
+		});
+	}
+
+	render_requisition_items_modal(payload) {
+		const keyValues = [
+			[__("Requisition"), payload.name],
+			[__("ERP Status"), payload.status],
+			[__("Approval"), payload.approval_state],
+			[__("Type"), payload.material_request_type],
+			[__("Date"), payload.transaction_date],
+			[__("Required By"), payload.schedule_date],
+		];
+		const columns = [
+			{ label: __("No."), key: "idx" },
+			{ label: __("Item"), render: (row) => this.escape(row.item_code || row.item_name || "") },
+			{ label: __("Requested"), render: (row) => this.format_qty(row.qty, row.uom) },
+			{ label: __("RFQ Qty"), render: (row) => this.format_qty(row.rfq_qty, row.uom) },
+			{ label: __("PO Qty"), render: (row) => this.format_qty(row.po_qty || row.ordered_qty, row.uom) },
+			{ label: __("Balance"), render: (row) => this.format_qty(row.remaining_qty, row.uom) },
+			{ label: __("Required By"), key: "schedule_date" },
+			{ label: __("Status"), render: (row) => this.status_pill(row.sourcing_status, this.sourcing_status_color(row.sourcing_status)) },
+		];
+		return `
+			<div class="cp-console-modal-grid">
+				<section>${this.render_key_values(keyValues)}</section>
+				<section class="cp-console-modal-actions">
+					<button class="btn btn-default" data-form-modal="Material Request" data-name="${this.escape(payload.name)}">${__("Open Requisition")}</button>
+				</section>
+			</div>
+			${this.render_modal_table(payload.items || [], columns)}
+		`;
 	}
 
 	open_rfq_modal(name) {
@@ -1722,6 +1772,19 @@ class CPConsole {
 	format_percent(value) {
 		const number = Number(value || 0);
 		return `${number.toFixed(number % 1 ? 1 : 0)}%`;
+	}
+
+	format_qty(value, uom) {
+		const number = Number(value || 0);
+		return `${this.escape(number.toFixed(number % 1 ? 2 : 0))} ${this.escape(uom || "")}`.trim();
+	}
+
+	sourcing_status_color(status) {
+		return {
+			"Fully Sourced": "green",
+			"Partially Sourced": "orange",
+			"Not Started": "gray",
+		}[status] || "gray";
 	}
 
 	money(value, currency) {
