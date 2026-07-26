@@ -13,7 +13,8 @@
   "evaluator",
   "bid_opening_committee",
   "bid_unsealer",
-  "user_switcher"
+  "user_switcher",
+  "requisition_approver"
  ],
  "fields": [
   {
@@ -67,6 +68,12 @@
    "fieldname": "user_switcher",
    "fieldtype": "Check",
    "label": "User Switcher"
+  },
+  {
+   "default": "0",
+   "fieldname": "requisition_approver",
+   "fieldtype": "Check",
+   "label": "Requisition Approver"
   }
  ],
  "istable": 1,

@@ -1,8 +1,10 @@
+import json
 import re
+from collections import Counter
 
 import frappe
 from frappe import _
-from frappe.utils import cint, get_datetime, now_datetime, validate_email_address
+from frappe.utils import cint, get_datetime, now_datetime, validate_email_address, get_url_to_form, escape_html
 
 
 ADMIN_ROLES = {"System Manager", "Purchase Manager"}
@@ -12,6 +14,7 @@ VENDOR_CONSOLE_ROLES = {
     "Vendor Bid Opening Committee",
     "Vendor Bid Unsealer",
     "Vendor User Switcher",
+    "Requisition Approver",
 }
 DEFAULT_CONSOLE_PERMISSIONS = [
     {
@@ -25,6 +28,15 @@ DEFAULT_CONSOLE_PERMISSIONS = [
         "allowed_roles": "Vendor C&P Officer, Vendor Bid Opening Committee, Vendor Bid Unsealer, Purchase User, Purchase Manager, System Manager",
         "create_roles": "Vendor C&P Officer, Purchase User, Purchase Manager, System Manager",
         "edit_roles": "Vendor C&P Officer, Purchase User, Purchase Manager, System Manager",
+        "allow_create": 1,
+    },
+    {
+        "view_key": "requisitions",
+        "label": "Requisition",
+        "allowed_roles": "Vendor C&P Officer, Requisition Approver, Purchase User, Purchase Manager, System Manager",
+        "create_roles": "Vendor C&P Officer, Purchase User, Purchase Manager, System Manager",
+        "edit_roles": "Vendor C&P Officer, Requisition Approver, Purchase User, Purchase Manager, System Manager",
+        "manage_roles": "Requisition Approver, Purchase Manager, System Manager",
         "allow_create": 1,
     },
     {
@@ -67,6 +79,14 @@ DEFAULT_CONSOLE_PERMISSIONS = [
         "allow_manage": 1,
         "allow_switch_user": 1,
     },
+    {
+        "view_key": "requirements",
+        "label": "Requirements",
+        "allowed_roles": "Vendor C&P Officer, Vendor Evaluator, Vendor Bid Opening Committee, Purchase Manager, System Manager",
+        "edit_roles": "Vendor C&P Officer, Purchase Manager, System Manager",
+        "manage_roles": "Vendor C&P Officer, Purchase Manager, System Manager",
+        "allow_manage": 1,
+    },
 ]
 
 
@@ -76,6 +96,7 @@ def get_console_data(company=None):
         frappe.throw(_("You do not have permission to access the C&P Console."))
 
     rfqs = _get_recent_rfqs(company)
+    requisitions = _get_recent_requisitions(company)
     supplier_quotations = _get_recent_supplier_quotations(company)
     my_tasks = _get_opening_tasks(only_current_user=True)
     committee_tasks = _get_opening_tasks(only_current_user=False)
@@ -88,9 +109,12 @@ def get_console_data(company=None):
         "can_switch_user": _can_switch_user(permissions),
         "can_manage_setup": _can_manage_setup(permissions),
         "can_create_rfq": _can_create_rfq(permissions),
+        "can_create_requisition": _can_create_requisition(permissions),
+        "can_approve_requisition": _can_approve_requisition(permissions),
         "view_permissions": permissions,
-        "summary": _get_summary(company, rfqs, supplier_quotations),
+        "summary": _get_summary(company, rfqs, requisitions, supplier_quotations),
         "recent_rfqs": rfqs,
+        "recent_requisitions": requisitions,
         "recent_supplier_quotations": supplier_quotations,
         "recent_suppliers": supplier_payload.get("rows", []),
         "supplier_pagination": supplier_payload,
@@ -98,6 +122,49 @@ def get_console_data(company=None):
         "my_opening_tasks": my_tasks,
         "committee_tasks": committee_tasks,
     }
+
+
+@frappe.whitelist()
+def approve_requisition(name):
+    _require_requisition_approver()
+    doc = frappe.get_doc("Material Request", name)
+    doc.check_permission("read")
+    _ensure_requisition_fields()
+    if doc.docstatus != 1:
+        frappe.throw(_("Only submitted Material Requests can be approved."))
+    state = doc.get("custom_requisition_approval_state") or _default_requisition_state(doc)
+    if state == "Approved":
+        return {"status": "Approved", "message": _("Requisition is already approved.")}
+    if state == "Returned":
+        frappe.throw(_("Returned requisitions must be corrected and resubmitted before approval."))
+    doc.db_set("custom_requisition_approval_state", "Approved", update_modified=True)
+    doc.db_set("custom_requisition_approved_by", frappe.session.user, update_modified=False)
+    doc.db_set("custom_requisition_approved_on", now_datetime(), update_modified=False)
+    doc.add_comment("Comment", _("Requisition approved by {0}.").format(frappe.session.user))
+    _close_requisition_approval_todos(doc.name)
+    _notify_cp_officers_requisition_approved(doc)
+    return {"status": "Approved", "message": _("Requisition approved. C&P can now create the RFQ.")}
+
+
+@frappe.whitelist()
+def return_requisition(name, reason=None):
+    _require_requisition_approver()
+    reason = (reason or "").strip()
+    if not reason:
+        frappe.throw(_("Enter a return reason."))
+    doc = frappe.get_doc("Material Request", name)
+    doc.check_permission("read")
+    _ensure_requisition_fields()
+    if doc.docstatus != 1:
+        frappe.throw(_("Only submitted Material Requests can be returned."))
+    doc.db_set("custom_requisition_approval_state", "Returned", update_modified=True)
+    doc.db_set("custom_requisition_approved_by", frappe.session.user, update_modified=False)
+    doc.db_set("custom_requisition_approved_on", now_datetime(), update_modified=False)
+    doc.db_set("custom_requisition_return_reason", reason, update_modified=False)
+    doc.add_comment("Comment", _("Requisition returned by {0}: {1}").format(frappe.session.user, reason))
+    _close_requisition_approval_todos(doc.name)
+    _notify_requisition_owner_returned(doc, reason)
+    return {"status": "Returned", "message": _("Requisition returned to the requester.")}
 
 
 @frappe.whitelist()
@@ -320,6 +387,200 @@ def remove_supplier_portal_user(supplier, user):
     return get_supplier_portal_setup(supplier)
 
 
+
+REQUIREMENT_FIELDS = [
+    "name",
+    "requirement_id",
+    "requirement_title",
+    "implementation_status",
+    "coverage_status",
+    "scope_status",
+    "priority",
+    "phase",
+    "module_area",
+    "source_document",
+    "step_no",
+    "process_step",
+    "process_owner",
+    "erp_classification",
+    "current_method",
+    "target_solution",
+    "business_requirement",
+    "acceptance_criteria",
+    "comments_questions",
+    "implementation_notes",
+    "decision_notes",
+    "related_doctype",
+    "related_feature",
+    "modified",
+]
+
+REQUIREMENT_FILTER_FIELDS = (
+    "implementation_status",
+    "coverage_status",
+    "scope_status",
+    "phase",
+    "module_area",
+    "priority",
+    "erp_classification",
+)
+
+
+@frappe.whitelist()
+def get_vendor_requirements(filters=None, search=None, limit=500):
+    if not _can_view_area("requirements") or not frappe.has_permission("Vendor Requirement", "read"):
+        frappe.throw(_("You do not have permission to view C&P requirements."), frappe.PermissionError)
+
+    limit = max(min(int(limit or 500), 1000), 1)
+    filter_list = _vendor_requirement_filter_list(filters)
+    or_filters = _vendor_requirement_search_filters(search)
+    rows = frappe.get_list(
+        "Vendor Requirement",
+        filters=filter_list,
+        or_filters=or_filters,
+        fields=REQUIREMENT_FIELDS,
+        order_by="step_no asc, requirement_id asc",
+        limit_page_length=limit,
+    )
+    all_rows = frappe.get_list(
+        "Vendor Requirement",
+        filters=filter_list,
+        or_filters=or_filters,
+        fields=["name", "implementation_status", "coverage_status", "scope_status", "phase", "module_area"],
+        limit_page_length=0,
+    )
+    return {
+        "rows": rows,
+        "summary": _vendor_requirement_summary(all_rows),
+        "options": _vendor_requirement_options(),
+        "can_write": bool(_can_manage_view("requirements") and frappe.has_permission("Vendor Requirement", "write")),
+        "can_create": bool(_can_manage_view("requirements") and frappe.has_permission("Vendor Requirement", "create")),
+        "search": search or "",
+        "limit": limit,
+    }
+
+
+@frappe.whitelist()
+def get_vendor_requirement_detail(name):
+    if not _can_view_area("requirements") or not frappe.has_permission("Vendor Requirement", "read", name):
+        frappe.throw(_("You do not have permission to view this requirement."), frappe.PermissionError)
+    if not name or not frappe.db.exists("Vendor Requirement", name):
+        frappe.throw(_("Select a valid Vendor Requirement."))
+    return frappe.get_doc("Vendor Requirement", name).as_dict()
+
+
+@frappe.whitelist()
+def update_vendor_requirement(name, implementation_status=None, coverage_status=None, scope_status=None, decision_notes=None, implementation_notes=None):
+    if not _can_manage_view("requirements"):
+        frappe.throw(_("You do not have permission to update C&P requirements."), frappe.PermissionError)
+    if not name or not frappe.db.exists("Vendor Requirement", name):
+        frappe.throw(_("Select a valid Vendor Requirement."))
+
+    doc = frappe.get_doc("Vendor Requirement", name)
+    doc.check_permission("write")
+    updates = {
+        "implementation_status": implementation_status,
+        "coverage_status": coverage_status,
+        "scope_status": scope_status,
+        "decision_notes": decision_notes,
+        "implementation_notes": implementation_notes,
+    }
+    for fieldname, value in updates.items():
+        if value is None:
+            continue
+        if fieldname in {"implementation_status", "coverage_status", "scope_status"}:
+            _validate_select_option("Vendor Requirement", fieldname, value)
+        doc.set(fieldname, value)
+    doc.save()
+    frappe.db.commit()
+    return {"ok": True, "row": {field: doc.get(field) for field in REQUIREMENT_FIELDS}}
+
+
+@frappe.whitelist()
+def sync_vendor_requirements_from_source():
+    if not _can_manage_view("requirements"):
+        frappe.throw(_("You do not have permission to sync C&P requirements."), frappe.PermissionError)
+    if not frappe.has_permission("Vendor Requirement", "create") and not frappe.has_permission("Vendor Requirement", "write"):
+        frappe.throw(_("You do not have permission to update Vendor Requirement records."), frappe.PermissionError)
+    from vendor_app.patches.sync_vendor_requirements import sync_vendor_requirements
+
+    return sync_vendor_requirements()
+
+
+def _parse_json_dict(value):
+    if not value:
+        return {}
+    if isinstance(value, dict):
+        return value
+    try:
+        parsed = json.loads(value)
+        return parsed if isinstance(parsed, dict) else {}
+    except Exception:
+        return {}
+
+
+def _vendor_requirement_filter_list(filters=None):
+    parsed = _parse_json_dict(filters)
+    filter_list = []
+    for fieldname in REQUIREMENT_FILTER_FIELDS:
+        value = parsed.get(fieldname)
+        if value:
+            filter_list.append(["Vendor Requirement", fieldname, "=", value])
+    return filter_list
+
+
+def _vendor_requirement_search_filters(search=None):
+    search = (search or "").strip()
+    if not search:
+        return None
+    term = f"%{search}%"
+    return [
+        ["Vendor Requirement", "requirement_id", "like", term],
+        ["Vendor Requirement", "requirement_title", "like", term],
+        ["Vendor Requirement", "module_area", "like", term],
+        ["Vendor Requirement", "business_requirement", "like", term],
+        ["Vendor Requirement", "comments_questions", "like", term],
+    ]
+
+
+def _vendor_requirement_summary(rows):
+    rows = rows or []
+    return {
+        "total": len(rows),
+        "by_implementation_status": dict(Counter(row.get("implementation_status") or "Not Set" for row in rows)),
+        "by_coverage_status": dict(Counter(row.get("coverage_status") or "Not Set" for row in rows)),
+        "by_scope_status": dict(Counter(row.get("scope_status") or "Not Set" for row in rows)),
+        "by_phase": dict(Counter(row.get("phase") or "Not Set" for row in rows)),
+        "by_module_area": dict(Counter(row.get("module_area") or "Not Set" for row in rows)),
+    }
+
+
+def _vendor_requirement_options():
+    meta = frappe.get_meta("Vendor Requirement")
+    options = {}
+    for fieldname in REQUIREMENT_FILTER_FIELDS:
+        df = meta.get_field(fieldname)
+        if df and df.fieldtype == "Select":
+            options[fieldname] = [item.strip() for item in (df.options or "").split("\n") if item.strip()]
+        else:
+            options[fieldname] = frappe.db.sql_list(
+                f"""
+                SELECT DISTINCT `{fieldname}`
+                FROM `tabVendor Requirement`
+                WHERE IFNULL(`{fieldname}`, '') != ''
+                ORDER BY `{fieldname}`
+                """
+            )
+    return options
+
+
+def _validate_select_option(doctype, fieldname, value):
+    df = frappe.get_meta(doctype).get_field(fieldname)
+    valid = [item.strip() for item in (df.options or "").split("\n") if item.strip()]
+    if value and value not in valid:
+        frappe.throw(_("{0} is not a valid value for {1}.").format(frappe.bold(value), frappe.bold(df.label or fieldname)))
+
+
 def _ensure_user_signature(user):
     if frappe.db.exists("User Signature", user):
         return user
@@ -402,6 +663,18 @@ def _can_create_rfq(permissions=None):
     return bool(rfq_permission.get("can_view") and rfq_permission.get("allow_create") and frappe.has_permission("Request for Quotation", "create"))
 
 
+def _can_create_requisition(permissions=None):
+    permissions = permissions or _get_view_permissions()
+    requisition_permission = permissions.get("requisitions", {})
+    return bool(requisition_permission.get("can_view") and requisition_permission.get("allow_create") and frappe.has_permission("Material Request", "create"))
+
+
+def _can_approve_requisition(permissions=None):
+    permissions = permissions or _get_view_permissions()
+    requisition_permission = permissions.get("requisitions", {})
+    return bool(requisition_permission.get("can_view") and requisition_permission.get("allow_manage"))
+
+
 def _can_view_area(view_key, permissions=None):
     if _is_admin():
         return True
@@ -417,6 +690,10 @@ def _has_console_access():
         roles = set(frappe.get_roles())
         return bool(_console_access_roles().intersection(roles))
     return any(permission.get("can_view") for permission in _get_view_permissions().values())
+
+
+def _has_any_role(roles):
+    return bool(set(roles or []).intersection(set(frappe.get_roles())))
 
 
 def _is_admin():
@@ -533,6 +810,31 @@ def _get_recent_rfqs(company=None):
         row["bid_status_label"] = status.get("label") or row.get("status") or _("Unknown")
         row["bid_status_color"] = status.get("color") or "gray"
         row["supplier_count"] = supplier_counts.get(row.name, 0)
+    return rows
+
+
+
+def _get_recent_requisitions(company=None):
+    fields = ["name", "status", "docstatus", "company", "transaction_date", "schedule_date", "material_request_type", "owner", "modified"]
+    if frappe.db.has_column("Material Request", "custom_requisition_approval_state"):
+        fields.extend(["custom_requisition_approval_state", "custom_requisition_approved_by", "custom_requisition_approved_on", "custom_requisition_return_reason"])
+    filters = {}
+    if company and frappe.db.has_column("Material Request", "company"):
+        filters["company"] = company
+
+    rows = frappe.db.get_all(
+        "Material Request",
+        filters=filters,
+        fields=fields,
+        order_by="modified desc",
+        limit=30,
+    )
+    rows = [row for row in rows if frappe.has_permission("Material Request", "read", row.name)]
+    for row in rows:
+        row["title"] = row.name
+        row["approval_state"] = row.get("custom_requisition_approval_state") or _default_requisition_state(row)
+        row["approval_color"] = _requisition_approval_color(row.get("approval_state"))
+        row["status_color"] = _document_status_color(row.get("status"), row.get("docstatus"))
     return rows
 
 
@@ -766,10 +1068,15 @@ def _enrich_opening_tasks(rows):
         row["opening_stage"] = get_supplier_quotation_opening_stage(row.reference_name) if get_supplier_quotation_opening_stage else None
 
 
-def _get_summary(company, rfqs, supplier_quotations):
+def _get_summary(company, rfqs, requisitions, supplier_quotations):
     submitted_rfqs = sum(1 for row in rfqs if row.docstatus == 1)
     due_for_opening = sum(1 for row in rfqs if row.docstatus == 1 and _is_due_for_opening(row))
+    pending_requisitions = _get_pending_requisition_count(company)
+    pending_requisition_approvals = _get_pending_requisition_approval_count(company)
     return {
+        "pending_requisitions": pending_requisitions,
+        "pending_requisition_approvals": pending_requisition_approvals,
+        "requisitions": len(requisitions),
         "submitted_rfqs": submitted_rfqs,
         "rfqs_due_for_opening": due_for_opening,
         "sealed_supplier_quotations": sum(1 for row in supplier_quotations if row.get("submission_status") == "Pending"),
@@ -777,6 +1084,25 @@ def _get_summary(company, rfqs, supplier_quotations):
         "commercial_opened_quotations": sum(1 for row in supplier_quotations if row.get("submission_status") == "Open"),
         "suppliers": frappe.db.count("Supplier"),
     }
+
+
+
+
+def _get_pending_requisition_count(company=None):
+    filters = {"docstatus": 1, "status": ["in", ["Pending", "Partially Ordered", "Submitted"]]}
+    if company and frappe.db.has_column("Material Request", "company"):
+        filters["company"] = company
+    try:
+        return frappe.db.count("Material Request", filters=filters)
+    except Exception:
+        return 0
+
+
+def _is_pending_requisition(row):
+    status = row.get("status")
+    if row.get("docstatus") == 2 or status in {"Cancelled", "Stopped", "Rejected", "Ordered"}:
+        return False
+    return status in {"Pending", "Partially Ordered", "Submitted"} or row.get("docstatus") == 1
 
 
 def _is_due_for_opening(row):
@@ -844,3 +1170,172 @@ def _quotation_status_color(status):
     if status in {"Cancelled", "Stopped"}:
         return "red"
     return "gray"
+
+
+def _document_status_color(status, docstatus=None):
+    if docstatus == 1 or status in {"Submitted", "Ordered", "Transferred", "Issued"}:
+        return "green"
+    if status in {"Pending", "Partially Ordered", "Stopped"}:
+        return "orange"
+    if status in {"Cancelled", "Rejected"} or docstatus == 2:
+        return "red"
+    if status in {"Draft"} or docstatus == 0:
+        return "gray"
+    return "blue"
+
+
+
+def _require_requisition_approver():
+    if not _has_any_role({"Requisition Approver", "Purchase Manager", "System Manager"}):
+        frappe.throw(_("You need the Requisition Approver role to treat requisitions."), frappe.PermissionError)
+
+
+def _default_requisition_state(doc_or_row):
+    status = doc_or_row.get("status") if hasattr(doc_or_row, "get") else None
+    docstatus = doc_or_row.get("docstatus") if hasattr(doc_or_row, "get") else None
+    if docstatus == 2 or status in {"Cancelled", "Stopped", "Rejected"}:
+        return "Cancelled"
+    if docstatus == 1:
+        return "Pending Approval"
+    return "Draft"
+
+
+def _requisition_approval_color(state):
+    return {
+        "Approved": "green",
+        "Pending Approval": "orange",
+        "Returned": "red",
+        "Cancelled": "gray",
+        "Draft": "gray",
+    }.get(state or "", "gray")
+
+
+def _get_pending_requisition_approval_count(company=None):
+    filters = {"docstatus": 1}
+    if company and frappe.db.has_column("Material Request", "company"):
+        filters["company"] = company
+    if frappe.db.has_column("Material Request", "custom_requisition_approval_state"):
+        filters["custom_requisition_approval_state"] = ["in", ["", "Pending Approval"]]
+    try:
+        return frappe.db.count("Material Request", filters=filters)
+    except Exception:
+        return 0
+
+
+def _ensure_requisition_fields():
+    missing = [field for field in ("custom_requisition_approval_state", "custom_requisition_approved_by", "custom_requisition_approved_on", "custom_requisition_return_reason") if not frappe.db.has_column("Material Request", field)]
+    if missing:
+        frappe.throw(_("Requisition approval fields are not installed. Run bench migrate."))
+
+
+def _get_role_users(role):
+    return [
+        row.parent
+        for row in frappe.get_all("Has Role", filters={"role": role, "parenttype": "User"}, fields=["parent"], distinct=True)
+        if frappe.db.get_value("User", row.parent, "enabled")
+    ]
+
+
+def _get_requisition_approvers():
+    users = set(_get_role_users("Requisition Approver"))
+    users.discard("Administrator")
+    users.discard("Guest")
+    return sorted(users)
+
+
+def handle_material_request_submit(doc, method=None):
+    if not frappe.db.has_column("Material Request", "custom_requisition_approval_state"):
+        return
+    if not doc.get("custom_requisition_approval_state"):
+        doc.db_set("custom_requisition_approval_state", "Pending Approval", update_modified=False)
+    _create_requisition_approval_todos(doc)
+    _email_requisition_approvers(doc)
+
+
+def _create_requisition_approval_todos(doc):
+    description = _("Review and approve procurement requisition {0}.").format(doc.name)
+    for user in _get_requisition_approvers():
+        if frappe.db.exists("ToDo", {"reference_type": "Material Request", "reference_name": doc.name, "allocated_to": user, "status": "Open"}):
+            continue
+        todo = frappe.get_doc({
+            "doctype": "ToDo",
+            "allocated_to": user,
+            "reference_type": "Material Request",
+            "reference_name": doc.name,
+            "description": description,
+            "priority": "Medium",
+            "status": "Open",
+        })
+        todo.insert(ignore_permissions=True)
+
+
+def _close_requisition_approval_todos(name):
+    todos = frappe.get_all(
+        "ToDo",
+        filters={"reference_type": "Material Request", "reference_name": name, "status": "Open"},
+        fields=["name", "description"],
+    )
+    for todo in todos:
+        if not (todo.description or "").startswith("Review and approve procurement requisition"):
+            continue
+        frappe.db.set_value("ToDo", todo.name, "status", "Closed", update_modified=True)
+
+
+def _email_requisition_approvers(doc):
+    recipients = [frappe.db.get_value("User", user, "email") or user for user in _get_requisition_approvers()]
+    recipients = [email for email in recipients if email]
+    if not recipients:
+        return
+    try:
+        frappe.sendmail(
+            recipients=recipients,
+            subject=_("Requisition approval required: {0}").format(doc.name),
+            message=_requisition_email_body(doc, _("A submitted requisition is awaiting approval before C&P creates the RFQ.")),
+            now=False,
+        )
+    except Exception:
+        frappe.log_error(frappe.get_traceback(), _("Unable to send requisition approval email"))
+
+
+def _notify_cp_officers_requisition_approved(doc):
+    recipients = [frappe.db.get_value("User", user, "email") or user for user in _get_role_users("Vendor C&P Officer")]
+    recipients = [email for email in recipients if email]
+    if recipients:
+        try:
+            frappe.sendmail(
+                recipients=recipients,
+                subject=_("Requisition approved for RFQ: {0}").format(doc.name),
+                message=_requisition_email_body(doc, _("This requisition has been approved. C&P can now create a Request for Quotation from it.")),
+                now=False,
+            )
+        except Exception:
+            frappe.log_error(frappe.get_traceback(), _("Unable to send approved requisition email"))
+
+
+def _notify_requisition_owner_returned(doc, reason):
+    recipient = frappe.db.get_value("User", doc.owner, "email") or doc.owner
+    if not recipient:
+        return
+    try:
+        frappe.sendmail(
+            recipients=[recipient],
+            subject=_("Requisition returned: {0}").format(doc.name),
+            message=_requisition_email_body(doc, _("This requisition was returned for correction."), reason),
+            now=False,
+        )
+    except Exception:
+        frappe.log_error(frappe.get_traceback(), _("Unable to send returned requisition email"))
+
+
+def _requisition_email_body(doc, intro, reason=None):
+    reason_html = f"<p><strong>{escape_html(_('Reason'))}:</strong> {escape_html(reason)}</p>" if reason else ""
+    return f"""
+        <p>{escape_html(intro)}</p>
+        <table style=\"border-collapse:collapse;width:100%;max-width:720px;\">
+            <tr><td style=\"padding:8px;border:1px solid #d9e2ec;background:#f4f8fb;\">{escape_html(_('Requisition'))}</td><td style=\"padding:8px;border:1px solid #d9e2ec;\">{escape_html(doc.name)}</td></tr>
+            <tr><td style=\"padding:8px;border:1px solid #d9e2ec;background:#f4f8fb;\">{escape_html(_('Company'))}</td><td style=\"padding:8px;border:1px solid #d9e2ec;\">{escape_html(doc.get('company') or '')}</td></tr>
+            <tr><td style=\"padding:8px;border:1px solid #d9e2ec;background:#f4f8fb;\">{escape_html(_('Required By'))}</td><td style=\"padding:8px;border:1px solid #d9e2ec;\">{escape_html(str(doc.get('schedule_date') or ''))}</td></tr>
+        </table>
+        {reason_html}
+        <p><a href=\"{escape_html(get_url_to_form('Material Request', doc.name))}\">{escape_html(_('Open Requisition'))}</a></p>
+    """

@@ -173,6 +173,9 @@ doctype_list_js = {"Supplier Quotation" : "public/js/supplier_quotation_list.js"
 # Hook on document methods and events
 
 doc_events = {
+	"Material Request": {
+		"on_submit": "vendor_app.api.console.handle_material_request_submit"
+	},
 	"Supplier": {
 		"validate": "vendor_app.utils.supplier_portal.validate_unique_supplier_portal_users"
 	},

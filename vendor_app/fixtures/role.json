@@ -58,5 +58,12 @@
     "home_page": null,
     "restrict_to_domain": null,
     "is_custom": 1
+  },
+  {
+    "doctype": "Role",
+    "name": "Requisition Approver",
+    "role_name": "Requisition Approver",
+    "desk_access": 1,
+    "is_custom": 1
   }
 ]

@@ -7,6 +7,7 @@ ROLES = [
 	"Vendor Bid Opening Committee",
 	"Vendor Bid Unsealer",
 	"Vendor User Switcher",
+	"Requisition Approver",
 ]
 
 DEFAULT_CONSOLE_PERMISSIONS = [
@@ -22,6 +23,16 @@ DEFAULT_CONSOLE_PERMISSIONS = [
 		"create_roles": "Vendor C&P Officer, Purchase User, Purchase Manager, System Manager",
 		"edit_roles": "Vendor C&P Officer, Purchase User, Purchase Manager, System Manager",
 		"allow_create": 1,
+	},
+	{
+		"view_key": "requisitions",
+		"label": "Requisition",
+		"allowed_roles": "Vendor C&P Officer, Requisition Approver, Purchase User, Purchase Manager, System Manager",
+		"create_roles": "Vendor C&P Officer, Purchase User, Purchase Manager, System Manager",
+		"edit_roles": "Vendor C&P Officer, Requisition Approver, Purchase User, Purchase Manager, System Manager",
+		"manage_roles": "Requisition Approver, Purchase Manager, System Manager",
+		"allow_create": 1,
+		"allow_manage": 1,
 	},
 	{
 		"view_key": "supplier-quotations",

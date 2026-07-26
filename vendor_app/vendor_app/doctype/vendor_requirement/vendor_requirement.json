@@ -1,0 +1,298 @@
+{
+ "actions": [],
+ "allow_import": 1,
+ "allow_rename": 1,
+ "autoname": "field:requirement_id",
+ "creation": "2026-07-26 00:00:00.000000",
+ "doctype": "DocType",
+ "document_type": "Document",
+ "engine": "InnoDB",
+ "field_order": [
+  "requirement_id",
+  "requirement_title",
+  "implementation_status",
+  "priority",
+  "column_break_top",
+  "phase",
+  "requirement_owner",
+  "module_area",
+  "source_section",
+  "source_document",
+  "step_no",
+  "process_step",
+  "process_owner",
+  "erp_classification",
+  "column_break_source",
+  "current_method",
+  "target_solution",
+  "coverage_status",
+  "scope_status",
+  "business_section",
+  "business_requirement",
+  "acceptance_criteria",
+  "comments_questions",
+  "implementation_section",
+  "implementation_notes",
+  "decision_notes",
+  "related_doctype",
+  "related_feature"
+ ],
+ "fields": [
+  {
+   "fieldname": "requirement_id",
+   "fieldtype": "Data",
+   "in_global_search": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Requirement ID",
+   "reqd": 1,
+   "search_index": 1,
+   "set_only_once": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "requirement_title",
+   "fieldtype": "Data",
+   "in_global_search": 1,
+   "in_list_view": 1,
+   "label": "Requirement Title",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "default": "Backlog",
+   "fieldname": "implementation_status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Implementation Status",
+   "options": "Backlog\nIn Analysis\nReady\nIn Progress\nBlocked\nIn UAT\nDone\nDeferred"
+  },
+  {
+   "default": "Should Have",
+   "fieldname": "priority",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Priority",
+   "options": "Must Have\nShould Have\nCould Have\nNice to Have"
+  },
+  {
+   "fieldname": "column_break_top",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "phase",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Phase",
+   "options": "Discovery\nFoundation\nRFQ & Supplier Portal\nBid Opening\nEvaluation\nApproval\nContracting\nPost-Award"
+  },
+  {
+   "fieldname": "requirement_owner",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Requirement Owner",
+   "options": "User"
+  },
+  {
+   "fieldname": "module_area",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Module / Area",
+   "search_index": 1
+  },
+  {
+   "fieldname": "source_section",
+   "fieldtype": "Section Break",
+   "label": "Source and Classification"
+  },
+  {
+   "fieldname": "source_document",
+   "fieldtype": "Data",
+   "in_standard_filter": 1,
+   "label": "Source Document"
+  },
+  {
+   "fieldname": "step_no",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Step No"
+  },
+  {
+   "fieldname": "process_step",
+   "fieldtype": "Data",
+   "in_global_search": 1,
+   "in_list_view": 1,
+   "label": "Process Step",
+   "search_index": 1
+  },
+  {
+   "fieldname": "process_owner",
+   "fieldtype": "Data",
+   "in_standard_filter": 1,
+   "label": "Process Owner"
+  },
+  {
+   "fieldname": "erp_classification",
+   "fieldtype": "Select",
+   "in_standard_filter": 1,
+   "label": "ERP / Non-ERP",
+   "options": "ERP\nNon ERP\nHybrid\nDecision Pending"
+  },
+  {
+   "fieldname": "column_break_source",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "current_method",
+   "fieldtype": "Small Text",
+   "label": "Current Tool / Method"
+  },
+  {
+   "fieldname": "target_solution",
+   "fieldtype": "Small Text",
+   "label": "To-Be in ERPNext / Portal"
+  },
+  {
+   "default": "Not Reviewed",
+   "fieldname": "coverage_status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Coverage Status",
+   "options": "Not Reviewed\nCovered\nPartially Covered\nGap\nOut of Scope\nDecision Required"
+  },
+  {
+   "default": "Documented",
+   "fieldname": "scope_status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Scope Status",
+   "options": "Documented\nAssumed Requirement\nOut of Documented Scope\nOut of Scope\nDecision Required"
+  },
+  {
+   "fieldname": "business_section",
+   "fieldtype": "Section Break",
+   "label": "Requirement Detail"
+  },
+  {
+   "fieldname": "business_requirement",
+   "fieldtype": "Small Text",
+   "in_global_search": 1,
+   "label": "Business Requirement",
+   "reqd": 1
+  },
+  {
+   "fieldname": "acceptance_criteria",
+   "fieldtype": "Small Text",
+   "label": "Acceptance Criteria"
+  },
+  {
+   "fieldname": "comments_questions",
+   "fieldtype": "Small Text",
+   "label": "Comments / Questions"
+  },
+  {
+   "fieldname": "implementation_section",
+   "fieldtype": "Section Break",
+   "label": "Implementation Tracking"
+  },
+  {
+   "fieldname": "implementation_notes",
+   "fieldtype": "Small Text",
+   "label": "Implementation Notes"
+  },
+  {
+   "fieldname": "decision_notes",
+   "fieldtype": "Small Text",
+   "label": "Decision Notes"
+  },
+  {
+   "fieldname": "related_doctype",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Related DocType",
+   "options": "DocType"
+  },
+  {
+   "fieldname": "related_feature",
+   "fieldtype": "Data",
+   "label": "Related Feature"
+  }
+ ],
+ "icon": "fa fa-list-check",
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-07-26 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Vendor App",
+ "name": "Vendor Requirement",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Purchase Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Vendor C&P Officer",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Vendor Evaluator",
+   "share": 1
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Vendor Bid Opening Committee",
+   "share": 1
+  }
+ ],
+ "quick_entry": 1,
+ "search_fields": "requirement_id, requirement_title, process_step, module_area",
+ "show_name_in_global_search": 1,
+ "sort_field": "step_no",
+ "sort_order": "ASC",
+ "states": [],
+ "title_field": "requirement_title"
+}

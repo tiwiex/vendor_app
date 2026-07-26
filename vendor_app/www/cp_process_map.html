@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<title>C&P Process Swimlane Map</title>
+<style>
+:root { --ink:#102033; --muted:#52677c; --line:#d8e2ec; --soft:#f4f8fb; --blue:#075985; --green:#047857; --orange:#b45309; --red:#b91c1c; --canvas:#eaf1f7; --cell:260px; --lane:180px; }
+* { box-sizing:border-box; }
+html,body { margin:0; min-height:100%; color:var(--ink); font-family:Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background:#fff; }
+a { color:inherit; text-decoration:none; }
+.shell { min-height:100vh; display:flex; flex-direction:column; }
+.topbar { min-height:64px; display:flex; align-items:center; justify-content:space-between; gap:18px; padding:10px 16px; border-bottom:1px solid var(--line); background:#fff; }
+.title h1 { margin:0; font-size:22px; letter-spacing:0; }
+.title p { margin:2px 0 0; color:var(--muted); font-size:12px; }
+.top-right { display:flex; align-items:center; gap:10px; flex-wrap:wrap; justify-content:flex-end; }
+.compact-metrics { display:flex; gap:7px; flex-wrap:wrap; }
+.metric { display:flex; align-items:baseline; gap:5px; border:1px solid var(--line); border-radius:999px; background:#fff; padding:4px 8px; }
+.metric span { color:var(--muted); font-size:10px; font-weight:850; text-transform:uppercase; }
+.metric strong { font-size:14px; }
+.legend { display:flex; gap:6px; flex-wrap:wrap; align-items:center; justify-content:flex-end; }
+.badge,.legend span { display:inline-flex; align-items:center; border-radius:999px; padding:2px 7px; font-size:10px; font-weight:850; white-space:nowrap; background:#edf2f7; color:#425466; }
+.badge.done,.legend .done { background:#d9fbe8; color:#047857; }
+.badge.in-progress,.legend .progress { background:#fff1d6; color:#a65300; }
+.badge.backlog,.legend .backlog { background:#fee2e2; color:#b91c1c; }
+.viewport { height:calc(100vh - 64px); display:flex; flex-direction:column; background:var(--canvas); overflow:hidden; }
+.map-wrap { flex:1; overflow:auto; padding:12px 16px; }
+.map { position:relative; min-width:calc(var(--lane) + (8 * var(--cell))); display:grid; grid-template-columns:var(--lane) repeat(8,var(--cell)); grid-auto-rows:minmax(112px,auto); border:1px solid var(--line); border-radius:12px; background:#fff; box-shadow:0 16px 40px rgba(15,23,42,.10); }
+.corner { position:sticky; left:0; top:0; z-index:4; background:#123044; color:#fff; padding:9px 12px; border-top-left-radius:12px; font-weight:900; min-height:50px; display:flex; align-items:center; }
+.stage { position:sticky; top:0; z-index:3; min-height:50px; padding:8px 10px; background:#123044; color:#fff; border-left:1px solid rgba(255,255,255,.14); }
+.stage span { display:block; color:#9fd4e6; font-size:10px; font-weight:900; line-height:1; }
+.stage strong { display:block; margin-top:5px; font-size:13px; line-height:1.15; }
+.lane-label { position:sticky; left:0; z-index:2; display:flex; align-items:center; padding:10px 12px; background:#f2f7fb; border-top:1px solid var(--line); border-right:1px solid var(--line); }
+.lane-label strong { font-size:13px; line-height:1.2; }
+.lane-cell { position:relative; min-height:112px; padding:8px; border-top:1px solid var(--line); border-left:1px solid #edf2f7; background:linear-gradient(#fff,#fbfdff); }
+.lane-cell:not(:empty)::after { content:""; position:absolute; right:-14px; top:50%; width:28px; border-top:2px solid #93a9bc; z-index:1; }
+.col-8::after { display:none; }
+.node { position:relative; z-index:2; border:1px solid #cfdde9; border-left:5px solid #64748b; border-radius:8px; background:#fff; padding:8px; box-shadow:0 8px 18px rgba(15,23,42,.08); margin-bottom:7px; }
+.node.done { border-left-color:var(--green); }
+.node.in-progress { border-left-color:var(--orange); }
+.node.backlog { border-left-color:var(--red); }
+.node div { display:flex; gap:8px; align-items:flex-start; justify-content:space-between; }
+.node strong { font-size:12px; line-height:1.2; }
+.node p { margin:5px 0 7px; color:#43576c; font-size:11px; line-height:1.3; }
+.node footer { display:flex; gap:4px; flex-wrap:wrap; }
+.req-chip { display:inline-flex; border-radius:999px; padding:2px 6px; background:#e6f2fa; color:#075985; font-size:9px; font-weight:850; }
+.req-chip:hover { background:#cde9f7; }
+.controls { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:8px 16px; background:#fff; border-top:1px solid var(--line); font-size:12px; color:#40566b; }
+.controls a { border:1px solid var(--line); background:#fff; border-radius:7px; padding:5px 9px; font-weight:750; color:#17324a; margin-left:6px; }
+.details { padding:20px 24px; background:#fff; }
+details { border:1px solid var(--line); border-radius:10px; margin-bottom:14px; background:#fff; }
+summary { cursor:pointer; padding:12px 14px; font-weight:850; background:#f6f9fc; border-radius:10px; }
+.scope-list { margin:0; padding:0 18px 18px 38px; }
+.scope-list li { margin:10px 0; }
+.scope-list span { display:block; color:var(--muted); margin-top:2px; }
+.table-wrap { overflow:auto; padding:0 16px 16px; }
+table { width:100%; min-width:1050px; border-collapse:collapse; }
+th,td { padding:9px 10px; border-bottom:1px solid #edf2f7; text-align:left; vertical-align:top; font-size:13px; }
+th { color:#49627a; text-transform:uppercase; font-size:11px; background:#f2f7fb; }
+tr:target { background:#fff8d8; }
+@media (max-width:860px) { .topbar { height:auto; align-items:flex-start; flex-direction:column; } .viewport { height:calc(100vh - 126px); } }
+@media print { .viewport { height:auto; overflow:visible; } .map-wrap { overflow:visible; } .map { transform:scale(.72); transform-origin:top left; } .controls { display:none; } }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="topbar">
+    <div class="title"><h1>C&P Process Swimlane Map</h1><p>Dynamic diagram from the Vendor Requirement register.</p></div>
+    <div class="top-right">
+      <div class="compact-metrics">
+        <div class="metric"><span>Total</span><strong>{{ metrics.total }}</strong></div>
+        <div class="metric"><span>Done</span><strong>{{ metrics.done }}</strong></div>
+        <div class="metric"><span>Progress</span><strong>{{ metrics.in_progress }}</strong></div>
+        <div class="metric"><span>Backlog</span><strong>{{ metrics.backlog }}</strong></div>
+      </div>
+      <div class="legend"><span class="done">Done</span><span class="progress">In Progress</span><span class="backlog">Backlog</span><span>Scroll map</span></div>
+    </div>
+  </header>
+  <main class="viewport">
+    <section class="map-wrap" aria-label="C&P swimlane process map">
+      <div class="map">
+        <div class="corner">Role / Stage</div>{{ stage_headers }}{{ map_rows }}
+      </div>
+    </section>
+    <section class="controls"><div>Control gates: Requisition Approval -> RFQ Submission -> Technical Opening -> Commercial Opening -> Award Approval -> Contract/PO.</div><div><a href="#traceability">Traceability</a><a href="#scope">Scope Notes</a></div></section>
+  </main>
+  <section class="details">
+    <details id="scope"><summary>Scope Notes</summary><ul class="scope-list">{{ scope_notes }}</ul></details>
+    <details id="traceability"><summary>Requirements Traceability</summary><div class="table-wrap"><table><thead><tr><th>ID</th><th>Requirement</th><th>Phase</th><th>Module / Area</th><th>Implementation</th><th>Target Solution</th></tr></thead><tbody>{{ traceability_rows }}</tbody></table></div></details>
+  </section>
+</div>
+</body>
+</html>

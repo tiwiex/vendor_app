@@ -19,3 +19,5 @@ vendor_app.patches.clear_stale_supplier_quotation_workflow_state
 vendor_app.patches.add_vendor_user_switcher_role
 vendor_app.patches.setup_vendor_permission_manager
 vendor_app.patches.create_supplier_portal_users_from_supplier_email
+vendor_app.patches.sync_vendor_requirements
+vendor_app.patches.setup_requisition_approval
