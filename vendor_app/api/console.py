@@ -255,20 +255,34 @@ def get_requisition_items(name):
         order_by="idx asc",
     )
     rfq_qty = _get_rfq_qty_by_mr_item([row.name for row in items])
+    submitted_rfq_qty = _get_rfq_qty_by_mr_item([row.name for row in items], docstatus=1)
+    draft_rfq_qty = _get_rfq_qty_by_mr_item([row.name for row in items], docstatus=0)
     po_qty = _get_po_qty_by_mr_item([row.name for row in items])
     rows = []
     requested_total = 0
     remaining_total = 0
     sourced_lines = 0
+    item_statuses = []
     for row in items:
         requested_qty = row.qty or 0
         row_rfq_qty = rfq_qty.get(row.name, 0)
+        row_submitted_rfq_qty = submitted_rfq_qty.get(row.name, 0)
+        row_draft_rfq_qty = draft_rfq_qty.get(row.name, 0)
         row_po_qty = po_qty.get(row.name, 0)
         remaining_qty = max(requested_qty - max(row_rfq_qty, row_po_qty, row.ordered_qty or 0), 0)
+        sourcing_status = _requisition_item_sourcing_status(
+            requested_qty,
+            row_submitted_rfq_qty,
+            row_draft_rfq_qty,
+            row_rfq_qty,
+            row_po_qty,
+            row.ordered_qty or 0,
+        )
         requested_total += requested_qty
         remaining_total += remaining_qty
         if remaining_qty < requested_qty:
             sourced_lines += 1
+        item_statuses.append(sourcing_status)
         rows.append(
             {
                 "name": row.name,
@@ -280,15 +294,18 @@ def get_requisition_items(name):
                 "uom": row.uom,
                 "schedule_date": row.schedule_date,
                 "rfq_qty": row_rfq_qty,
+                "submitted_rfq_qty": row_submitted_rfq_qty,
+                "draft_rfq_qty": row_draft_rfq_qty,
                 "po_qty": row_po_qty,
                 "ordered_qty": row.ordered_qty or 0,
                 "received_qty": row.received_qty or 0,
                 "remaining_qty": remaining_qty,
-                "sourcing_status": _requisition_item_sourcing_status(requested_qty, row_rfq_qty, row_po_qty, row.ordered_qty or 0),
+                "sourcing_status": sourcing_status,
             }
         )
 
     sourced_total = max(requested_total - remaining_total, 0)
+    rfqs = _get_rfqs_for_material_request(doc.name)
     return {
         "name": doc.name,
         "status": doc.status,
@@ -299,13 +316,37 @@ def get_requisition_items(name):
         "requester": requester.get("label"),
         "requester_email": requester.get("email"),
         "requester_department": requester.get("department"),
-        "sourcing_status": _requisition_overall_sourcing_status(requested_total, remaining_total),
+        "sourcing_status": _requisition_overall_sourcing_status(requested_total, remaining_total, item_statuses),
         "sourced_lines": sourced_lines,
         "open_lines": len(rows) - sourced_lines,
         "sourced_qty": sourced_total,
         "remaining_qty": remaining_total,
+        "rfqs": rfqs,
         "items": rows,
     }
+
+
+def _get_rfqs_for_material_request(material_request):
+    if not material_request:
+        return []
+    return frappe.db.sql(
+        """
+        SELECT DISTINCT
+            rfq.name,
+            rfq.rfq_title,
+            rfq.status,
+            rfq.docstatus,
+            rfq.modified
+        FROM `tabRequest for Quotation Item` rqi
+        INNER JOIN `tabRequest for Quotation` rfq ON rfq.name = rqi.parent
+        WHERE rqi.material_request = %(material_request)s
+          AND rfq.docstatus < 2
+          AND coalesce(rfq.status, '') != 'Cancelled'
+        ORDER BY rfq.modified DESC
+        """,
+        {"material_request": material_request},
+        as_dict=True,
+    )
 
 
 @frappe.whitelist()
@@ -402,7 +443,7 @@ def generate_rfq_from_requisition(name, preview=0):
     if cint(preview):
         return _rfq_generation_response(rfq, preview=True)
 
-    rfq.insert()
+    _insert_incomplete_rfq_draft(rfq)
     frappe.db.commit()
     return _rfq_generation_response(rfq, preview=False)
 
@@ -425,7 +466,7 @@ def generate_rfq_from_requisition_items(items, preview=0):
     if cint(preview):
         return _rfq_generation_response(rfq, preview=True)
 
-    rfq.insert()
+    _insert_incomplete_rfq_draft(rfq)
     frappe.db.commit()
     return _rfq_generation_response(rfq, preview=False)
 
@@ -1080,6 +1121,7 @@ def _rfq_generation_response(rfq, preview=False):
     return {
         "name": None if preview else rfq.name,
         "preview": bool(preview),
+        "requires_completion": not bool(preview),
         "items": [
             {
                 "item_code": row.item_code,
@@ -1093,25 +1135,44 @@ def _rfq_generation_response(rfq, preview=False):
     }
 
 
+def _insert_incomplete_rfq_draft(rfq):
+    """Save mapped RFQs as editable drafts; buyers complete required bid fields before submit."""
+    rfq.flags.ignore_mandatory = True
+    rfq.insert(ignore_mandatory=True)
+
+
 def _enrich_requisition_item_rows(rows):
     rfq_qty = _get_rfq_qty_by_mr_item([row.name for row in rows])
+    submitted_rfq_qty = _get_rfq_qty_by_mr_item([row.name for row in rows], docstatus=1)
+    draft_rfq_qty = _get_rfq_qty_by_mr_item([row.name for row in rows], docstatus=0)
     po_qty = _get_po_qty_by_mr_item([row.name for row in rows])
     request_statuses = _get_material_request_sourcing_statuses([row.material_request for row in rows])
     enriched = []
     for row in rows:
         requested_qty = row.qty or 0
         row_rfq_qty = rfq_qty.get(row.name, 0)
+        row_submitted_rfq_qty = submitted_rfq_qty.get(row.name, 0)
+        row_draft_rfq_qty = draft_rfq_qty.get(row.name, 0)
         row_po_qty = po_qty.get(row.name, 0)
         remaining_qty = max(requested_qty - max(row_rfq_qty, row_po_qty, row.ordered_qty or 0), 0)
         row.update(
             {
                 "approval_state": _effective_requisition_state(row),
                 "rfq_qty": row_rfq_qty,
+                "submitted_rfq_qty": row_submitted_rfq_qty,
+                "draft_rfq_qty": row_draft_rfq_qty,
                 "po_qty": row_po_qty,
                 "ordered_qty": row.ordered_qty or 0,
                 "received_qty": row.received_qty or 0,
                 "remaining_qty": remaining_qty,
-                "sourcing_status": _requisition_item_sourcing_status(requested_qty, row_rfq_qty, row_po_qty, row.ordered_qty or 0),
+                "sourcing_status": _requisition_item_sourcing_status(
+                    requested_qty,
+                    row_submitted_rfq_qty,
+                    row_draft_rfq_qty,
+                    row_rfq_qty,
+                    row_po_qty,
+                    row.ordered_qty or 0,
+                ),
                 "requisition_sourcing_status": request_statuses.get(row.material_request),
             }
         )
@@ -1178,21 +1239,27 @@ def _rfq_item_payload(row):
     return {field: row.get(field) for field in fields if row.get(field) is not None}
 
 
-def _get_rfq_qty_by_mr_item(material_request_items):
+def _get_rfq_qty_by_mr_item(material_request_items, docstatus=None):
     material_request_items = [item for item in material_request_items if item]
     if not material_request_items:
         return {}
+    docstatus_filter = ""
+    values = {"items": tuple(material_request_items)}
+    if docstatus is not None:
+        docstatus_filter = "AND rfq.docstatus = %(docstatus)s"
+        values["docstatus"] = cint(docstatus)
     rows = frappe.db.sql(
-        """
+        f"""
         SELECT rqi.material_request_item, sum(coalesce(rqi.qty, 0)) as qty
         FROM `tabRequest for Quotation Item` rqi
         INNER JOIN `tabRequest for Quotation` rfq ON rfq.name = rqi.parent
         WHERE rqi.material_request_item in %(items)s
             AND rfq.docstatus < 2
             AND coalesce(rfq.status, '') != 'Cancelled'
+            {docstatus_filter}
         GROUP BY rqi.material_request_item
         """,
-        {"items": tuple(material_request_items)},
+        values,
         as_dict=True,
     )
     return {row.material_request_item: row.qty or 0 for row in rows}
@@ -1232,36 +1299,59 @@ def _get_material_request_sourcing_statuses(material_requests):
         return {}
 
     rfq_qty = _get_rfq_qty_by_mr_item([row.name for row in rows])
+    submitted_rfq_qty = _get_rfq_qty_by_mr_item([row.name for row in rows], docstatus=1)
+    draft_rfq_qty = _get_rfq_qty_by_mr_item([row.name for row in rows], docstatus=0)
     po_qty = _get_po_qty_by_mr_item([row.name for row in rows])
     totals = {}
     for row in rows:
         requested_qty = row.qty or 0
         sourced_qty = max(rfq_qty.get(row.name, 0), po_qty.get(row.name, 0), row.ordered_qty or 0)
-        bucket = totals.setdefault(row.parent, {"requested": 0, "remaining": 0})
+        status = _requisition_item_sourcing_status(
+            requested_qty,
+            submitted_rfq_qty.get(row.name, 0),
+            draft_rfq_qty.get(row.name, 0),
+            rfq_qty.get(row.name, 0),
+            po_qty.get(row.name, 0),
+            row.ordered_qty or 0,
+        )
+        bucket = totals.setdefault(row.parent, {"requested": 0, "remaining": 0, "statuses": []})
         bucket["requested"] += requested_qty
         bucket["remaining"] += max(requested_qty - sourced_qty, 0)
+        bucket["statuses"].append(status)
 
     return {
-        material_request: _requisition_overall_sourcing_status(values["requested"], values["remaining"])
+        material_request: _requisition_overall_sourcing_status(values["requested"], values["remaining"], values["statuses"])
         for material_request, values in totals.items()
     }
 
 
-def _requisition_item_sourcing_status(requested_qty, rfq_qty, po_qty, ordered_qty):
-    sourced_qty = max(rfq_qty or 0, po_qty or 0, ordered_qty or 0)
+def _requisition_item_sourcing_status(requested_qty, submitted_rfq_qty, draft_rfq_qty, total_rfq_qty, po_qty, ordered_qty):
+    sourced_qty = max(submitted_rfq_qty or 0, po_qty or 0, ordered_qty or 0)
+    reserved_qty = max(total_rfq_qty or 0, po_qty or 0, ordered_qty or 0)
     if not sourced_qty:
+        if draft_rfq_qty:
+            return "Draft RFQ" if reserved_qty >= (requested_qty or 0) else "Partly Draft RFQ"
         return "Open Balance"
     if sourced_qty >= (requested_qty or 0):
         return "Fully Sourced"
+    if draft_rfq_qty:
+        return "Partly Draft RFQ"
     return "Partially Sourced"
 
 
-def _requisition_overall_sourcing_status(requested_qty, remaining_qty):
+def _requisition_overall_sourcing_status(requested_qty, remaining_qty, item_statuses=None):
     if not requested_qty:
         return "No Items"
+    item_statuses = item_statuses or []
+    if item_statuses and all(status == "Draft RFQ" for status in item_statuses):
+        return "Draft RFQ"
     if remaining_qty <= 0:
+        if item_statuses and any(status in {"Draft RFQ", "Partly Draft RFQ"} for status in item_statuses):
+            return "Partly Draft RFQ"
         return "Fully Sourced"
     if remaining_qty < requested_qty:
+        if item_statuses and any(status in {"Draft RFQ", "Partly Draft RFQ"} for status in item_statuses):
+            return "Partly Draft RFQ"
         return "Partly Sourced"
     return "Not Sourced"
 

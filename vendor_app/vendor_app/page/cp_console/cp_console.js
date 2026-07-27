@@ -237,9 +237,11 @@ class CPConsole {
 		this.wrapper.on("click", ".cp-console-new-committee", () => this.open_new_committee_dialog());
 		this.wrapper.on("click", "[data-summary]", (event) => this.open_summary_modal($(event.currentTarget).data("summary")));
 		this.wrapper.on("click", "[data-requisition-items]", (event) => this.open_requisition_items_modal($(event.currentTarget).data("requisition-items")));
+		this.wrapper.on("click", "[data-open-requisition-rfqs]", (event) => this.open_requisition_rfqs_modal($(event.currentTarget).data("open-requisition-rfqs")));
 		this.wrapper.on("click", "[data-generate-rfq]", (event) => this.generate_rfq_from_requisition($(event.currentTarget).data("generate-rfq")));
 		this.wrapper.on("click", ".cp-console-generate-selected-rfq", () => this.generate_rfq_from_selected_items());
 		this.wrapper.on("change", ".cp-console-source-item-select", (event) => this.toggle_requisition_item_selection(event.currentTarget));
+		this.wrapper.on("change", ".cp-console-source-group-select", (event) => this.toggle_requisition_group_selection(event.currentTarget));
 		this.wrapper.on("change", ".cp-console-source-select-all", (event) => this.toggle_all_requisition_item_selection($(event.currentTarget).is(":checked")));
 		this.wrapper.on("change", ".cp-console-include-sourced", (event) => {
 			this.includeFullySourcedItems = !$(event.currentTarget).is(":checked");
@@ -591,6 +593,7 @@ class CPConsole {
 		const selectableRows = rows.filter((row) => row.remaining_qty > 0);
 		const allSelected = selectableRows.length && selectableRows.every((row) => this.selectedRequisitionItems.has(row.name));
 		const columns = this.requisition_item_columns();
+		const groupedRows = this.render_requisition_item_grouped_rows(rows, columns);
 		this.set_content(`
 			<div class="cp-console-source-toolbar">
 				<div class="cp-console-source-status">
@@ -610,10 +613,7 @@ class CPConsole {
 							<th><input type="checkbox" class="cp-console-source-select-all" ${allSelected ? "checked" : ""}></th>
 							${columns.map((col) => `<th>${this.escape(col.label)}</th>`).join("")}
 						</tr></thead>
-						<tbody>${rows.map((row) => `<tr>
-							<td>${row.remaining_qty > 0 ? `<input type="checkbox" class="cp-console-source-item-select" data-item="${this.escape(row.name)}" ${this.selectedRequisitionItems.has(row.name) ? "checked" : ""}>` : ""}</td>
-							${columns.map((col) => `<td>${col.render ? col.render(row) : this.escape(row[col.key] || "")}</td>`).join("")}
-						</tr>`).join("")}</tbody>
+						<tbody>${groupedRows}</tbody>
 					</table>
 				</div>
 			` : `<div class="cp-console-empty">${__("No open requisition items found.")}</div>`}
@@ -622,7 +622,6 @@ class CPConsole {
 
 	requisition_item_columns() {
 		return [
-			{ label: __("Requisition"), render: (row) => `<button class="btn btn-xs btn-default" data-requisition-items="${this.escape(row.material_request)}">${this.escape(row.material_request)}</button>` },
 			{ label: __("Item"), render: (row) => this.escape(row.item_code || row.item_name || "") },
 			{ label: __("Requested"), render: (row) => this.format_qty(row.qty, row.uom) },
 			{ label: __("RFQ Qty"), render: (row) => this.format_qty(row.rfq_qty, row.uom) },
@@ -634,6 +633,43 @@ class CPConsole {
 		];
 	}
 
+	render_requisition_item_grouped_rows(rows, columns) {
+		const groups = [];
+		rows.forEach((row) => {
+			let group = groups.find((item) => item.name === row.material_request);
+			if (!group) {
+				group = { name: row.material_request, rows: [] };
+				groups.push(group);
+			}
+			group.rows.push(row);
+		});
+		return groups.map((group) => {
+			const first = group.rows[0] || {};
+			const openRows = group.rows.filter((row) => Number(row.remaining_qty || 0) > 0);
+			const allRowsSelected = openRows.length && openRows.every((row) => this.selectedRequisitionItems.has(row.name));
+			return `
+				<tr class="cp-console-source-group-row">
+					<td>
+						${openRows.length ? `<input type="checkbox" class="cp-console-source-group-select" data-requisition="${this.escape(group.name)}" ${allRowsSelected ? "checked" : ""}>` : ""}
+					</td>
+					<td colspan="${columns.length}">
+						<div class="cp-console-source-group">
+							<button class="btn btn-xs btn-default cp-console-source-group-title" type="button" data-requisition-items="${this.escape(group.name)}">${this.escape(group.name)}</button>
+							${this.status_pill(first.requisition_sourcing_status || __("Not Sourced"), this.sourcing_status_color(first.requisition_sourcing_status))}
+							<span>${this.int(group.rows.length)} ${group.rows.length === 1 ? __("item") : __("items")}</span>
+							<span>${__("Requested by")}: ${this.escape(first.owner || "")}</span>
+							<span>${__("Required by")}: ${this.escape(first.schedule_date || "")}</span>
+						</div>
+					</td>
+				</tr>
+				${group.rows.map((row) => `<tr class="cp-console-source-item-row">
+					<td>${row.remaining_qty > 0 ? `<input type="checkbox" class="cp-console-source-item-select" data-item="${this.escape(row.name)}" ${this.selectedRequisitionItems.has(row.name) ? "checked" : ""}>` : ""}</td>
+					${columns.map((col) => `<td>${col.render ? col.render(row) : this.escape(row[col.key] || "")}</td>`).join("")}
+				</tr>`).join("")}
+			`;
+		}).join("");
+	}
+
 	toggle_requisition_item_selection(input) {
 		const item = $(input).data("item");
 		if (!item) return;
@@ -642,6 +678,22 @@ class CPConsole {
 		} else {
 			this.selectedRequisitionItems.delete(item);
 		}
+		this.render_requisition_items_view();
+	}
+
+	toggle_requisition_group_selection(input) {
+		const requisition = $(input).data("requisition");
+		const checked = $(input).is(":checked");
+		if (!requisition) return;
+		const rows = ((this.requisitionItemPayload && this.requisitionItemPayload.rows) || [])
+			.filter((row) => row.material_request === requisition && row.remaining_qty > 0);
+		rows.forEach((row) => {
+			if (checked) {
+				this.selectedRequisitionItems.add(row.name);
+			} else {
+				this.selectedRequisitionItems.delete(row.name);
+			}
+		});
 		this.render_requisition_items_view();
 	}
 
@@ -1324,6 +1376,7 @@ class CPConsole {
 
 	render_requisition_items_modal(payload) {
 		const items = payload.items || [];
+		const rfqs = payload.rfqs || [];
 		const openItems = items.filter((row) => Number(row.remaining_qty || 0) > 0).length;
 		const keyValues = [
 			[__("Requisition"), payload.name],
@@ -1359,13 +1412,38 @@ class CPConsole {
 						${this.status_pill(payload.sourcing_status || __("Not Sourced"), this.sourcing_status_color(payload.sourcing_status))}
 					</div>
 					<div class="cp-console-requisition-action-buttons">
-						${this.data && this.data.can_create_rfq ? `<button class="btn btn-primary" type="button" data-generate-rfq="${this.escape(payload.name)}">${__("Generate RFQ from Balance")}</button>` : ""}
+						${this.render_requisition_rfq_action(rfqs)}
+						${openItems && this.data && this.data.can_create_rfq ? `<button class="btn btn-primary" type="button" data-generate-rfq="${this.escape(payload.name)}">${__("Generate RFQ from Balance")}</button>` : ""}
 						<button class="btn btn-default" type="button" data-form-modal="Material Request" data-name="${this.escape(payload.name)}">${__("Open Requisition")}</button>
 					</div>
 				</section>
 			</div>
 			${this.render_modal_table(items, columns)}
 		`;
+	}
+
+	render_requisition_rfq_action(rfqs = []) {
+		if (!rfqs.length) return "";
+		if (rfqs.length === 1) {
+			return `<button class="btn btn-default" type="button" data-form-modal="Request for Quotation" data-name="${this.escape(rfqs[0].name)}">${__("Open RFQ")}</button>`;
+		}
+		const names = rfqs.map((row) => row.name).filter(Boolean).join(",");
+		return `<button class="btn btn-default" type="button" data-open-requisition-rfqs="${this.escape(names)}">${__("Open RFQs")} (${this.int(rfqs.length)})</button>`;
+	}
+
+	open_requisition_rfqs_modal(names) {
+		const rfqNames = String(names || "").split(",").map((name) => name.trim()).filter(Boolean);
+		if (!rfqNames.length) return;
+		const dialog = new frappe.ui.Dialog({
+			title: __("Existing RFQs"),
+			size: "large",
+			fields: [{ fieldtype: "HTML", fieldname: "body" }],
+		});
+		dialog.fields_dict.body.$wrapper.html(this.render_modal_table(rfqNames.map((name) => ({ name })), [
+			{ label: __("RFQ"), render: (row) => `<button class="btn btn-xs btn-default" type="button" data-form-modal="Request for Quotation" data-name="${this.escape(row.name)}">${this.escape(row.name)}</button>` },
+		]));
+		dialog.show();
+		this.bind_dialog_events(dialog);
 	}
 
 	generate_rfq_from_requisition(name, sourceDialog) {
@@ -1381,7 +1459,7 @@ class CPConsole {
 					callback: (r) => {
 						const rfq = r.message || {};
 						if (!rfq.name) return;
-						frappe.show_alert({ message: __("Draft RFQ {0} created", [rfq.name]), indicator: "green" });
+						frappe.show_alert({ message: __("Draft RFQ {0} created. Complete closing details, committee, suppliers, and supplier message before submitting.", [rfq.name]), indicator: "green" });
 						this.refresh({ silent: true });
 						this.open_backend_form_modal("Request for Quotation", rfq.name, sourceDialog);
 					},
@@ -1407,7 +1485,7 @@ class CPConsole {
 					callback: (r) => {
 						const rfq = r.message || {};
 						if (!rfq.name) return;
-						frappe.show_alert({ message: __("Draft RFQ {0} created", [rfq.name]), indicator: "green" });
+						frappe.show_alert({ message: __("Draft RFQ {0} created. Complete closing details, committee, suppliers, and supplier message before submitting.", [rfq.name]), indicator: "green" });
 						this.selectedRequisitionItems = new Set();
 						this.refresh({ silent: true });
 						this.open_backend_form_modal("Request for Quotation", rfq.name);
@@ -2038,6 +2116,8 @@ class CPConsole {
 			"Fully Sourced": "green",
 			"Partially Sourced": "orange",
 			"Partly Sourced": "orange",
+			"Draft RFQ": "gray",
+			"Partly Draft RFQ": "orange",
 			"Open Balance": "blue",
 			"Not Sourced": "gray",
 			"No Items": "gray",
