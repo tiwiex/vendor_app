@@ -49,6 +49,13 @@ fixtures = [
 		],
 	},
 	{
+		"dt": "Custom Field",
+		"filters": [
+			["dt", "=", "Request for Quotation Item"],
+			["fieldname", "=", "source_requisition_items"]
+		],
+	},
+	{
 		"doctype": "Property Setter",
 		"filters": [
 			["doc_type", "in", ["Supplier Quotation", "Request for Quotation"]],

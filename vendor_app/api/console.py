@@ -6,7 +6,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, get_datetime, now_datetime, validate_email_address, get_url_to_form, escape_html
 
-from vendor_app.api.sourcing import make_request_for_quotation
+from vendor_app.api.sourcing import consolidate_rfq_items, get_rfq_qty_by_mr_item, make_request_for_quotation
 
 
 ADMIN_ROLES = {"System Manager", "Purchase Manager"}
@@ -1383,6 +1383,7 @@ def _make_rfq_from_requisition_items(item_names):
 
     if rfq is None:
         frappe.throw(_("No remaining selected requisition items are available for RFQ."))
+    consolidate_rfq_items(rfq)
     return rfq
 
 
@@ -1408,29 +1409,7 @@ def _rfq_item_payload(row):
 
 
 def _get_rfq_qty_by_mr_item(material_request_items, docstatus=None):
-    material_request_items = [item for item in material_request_items if item]
-    if not material_request_items:
-        return {}
-    docstatus_filter = ""
-    values = {"items": tuple(material_request_items)}
-    if docstatus is not None:
-        docstatus_filter = "AND rfq.docstatus = %(docstatus)s"
-        values["docstatus"] = cint(docstatus)
-    rows = frappe.db.sql(
-        f"""
-        SELECT rqi.material_request_item, sum(coalesce(rqi.qty, 0)) as qty
-        FROM `tabRequest for Quotation Item` rqi
-        INNER JOIN `tabRequest for Quotation` rfq ON rfq.name = rqi.parent
-        WHERE rqi.material_request_item in %(items)s
-            AND rfq.docstatus < 2
-            AND coalesce(rfq.status, '') != 'Cancelled'
-            {docstatus_filter}
-        GROUP BY rqi.material_request_item
-        """,
-        values,
-        as_dict=True,
-    )
-    return {row.material_request_item: row.qty or 0 for row in rows}
+    return get_rfq_qty_by_mr_item(material_request_items, docstatus=docstatus)
 
 
 def _get_po_qty_by_mr_item(material_request_items):

@@ -1310,6 +1310,10 @@ body {
 	border-left-color: #1b7f5f;
 }
 
+.vendor-rfq-list-item.is-draft {
+	border-left-color: #a05a18;
+}
+
 .vendor-rfq-list-item.is-closed {
 	border-left-color: #8b95a5;
 	background: #fbfcfd;
@@ -1448,6 +1452,11 @@ body {
 .vendor-status-submitted {
 	background: #eaf1ff;
 	color: #22549f;
+}
+
+.vendor-status-draft {
+	background: #fff2df;
+	color: #8a4b12;
 }
 
 .vendor-status-closed {

@@ -89,11 +89,12 @@ def get_rfqs_for_supplier(supplier):
 		rfq.display_title = rfq.rfq_title or ""
 		# Create URL-encoded link for this RFQ - ensure each RFQ gets its own URL
 		rfq.detail_url = "/rfq_detail?name=" + quote(rfq_name, safe='')
-		
-		# Get submitted quotation for this RFQ if exists
-		submitted_quotation = frappe.db.sql(f"""
+
+		# Get supplier quotation activity for this RFQ if it exists
+		quotation = frappe.db.sql(f"""
 			SELECT DISTINCT
-				sq.name{workflow_state_select}{submission_status_select}
+				sq.name,
+				sq.docstatus{workflow_state_select}{submission_status_select}
 			FROM
 				`tabSupplier Quotation Item` sqi,
 				`tabSupplier Quotation` sq
@@ -101,20 +102,25 @@ def get_rfqs_for_supplier(supplier):
 				sq.supplier = %(supplier)s
 				AND sqi.request_for_quotation = %(rfq)s
 				AND sqi.parent = sq.name
-				AND sq.docstatus = 1
+				AND sq.docstatus < 2
 			ORDER BY
+				sq.docstatus DESC,
 				sq.creation DESC
 			LIMIT 1
 		""", {"supplier": supplier, "rfq": rfq_name}, as_dict=1)
-		
-		if submitted_quotation:
-			rfq.submitted_quotation_name = submitted_quotation[0].name
-			rfq.submitted_quotation_url = "/supplier_quotation_detail?name=" + quote(submitted_quotation[0].name, safe='')
-			rfq.submitted_quotation_workflow_state = submitted_quotation[0].submission_status or submitted_quotation[0].workflow_state
-		else:
-			rfq.submitted_quotation_name = None
-			rfq.submitted_quotation_url = None
-			rfq.submitted_quotation_workflow_state = None
+
+		rfq.submitted_quotation_name = None
+		rfq.submitted_quotation_url = None
+		rfq.submitted_quotation_workflow_state = None
+		rfq.draft_quotation_name = None
+		rfq.draft_quotation_url = None
+		if quotation and quotation[0].docstatus == 1:
+			rfq.submitted_quotation_name = quotation[0].name
+			rfq.submitted_quotation_url = "/supplier_quotation_detail?name=" + quote(quotation[0].name, safe='')
+			rfq.submitted_quotation_workflow_state = quotation[0].submission_status or quotation[0].workflow_state
+		elif quotation and quotation[0].docstatus == 0:
+			rfq.draft_quotation_name = quotation[0].name
+			rfq.draft_quotation_url = rfq.detail_url + "&draft=" + quote(quotation[0].name, safe='')
 	
 	return rfqs
 

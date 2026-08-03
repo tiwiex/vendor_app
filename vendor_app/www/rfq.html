@@ -30,7 +30,7 @@
 {% if rfqs %}
 <ul class="list-unstyled vendor-rfq-list">
 	{% for rfq in rfqs %}
-	<li class="vendor-rfq-list-item {% if rfq.is_expired %}is-closed{% elif rfq.submitted_quotation_name %}is-submitted{% endif %}">
+	<li class="vendor-rfq-list-item {% if rfq.submitted_quotation_name %}is-submitted{% elif rfq.draft_quotation_name %}is-draft{% elif rfq.is_expired %}is-closed{% endif %}">
 		<div class="vendor-rfq-number-col">
 			<a href="{{ rfq.detail_url }}" class="vendor-rfq-code">{{ rfq.name }}</a>
 			<div class="vendor-rfq-date">Issued {{ rfq.formatted_date }}</div>
@@ -51,10 +51,12 @@
 			{% if rfq.closing_relative and not rfq.is_expired %}
 			<div class="vendor-rfq-closing-relative">{{ rfq.closing_relative }}</div>
 			{% endif %}
-			{% if rfq.is_expired %}
-			<span class="vendor-status-chip vendor-status-closed">Closed</span>
-			{% elif rfq.quote_status == "Received" %}
+			{% if rfq.submitted_quotation_name %}
 			<span class="vendor-status-chip vendor-status-submitted">Submitted</span>
+			{% elif rfq.draft_quotation_name %}
+			<span class="vendor-status-chip vendor-status-draft">Draft in Progress</span>
+			{% elif rfq.is_expired %}
+			<span class="vendor-status-chip vendor-status-closed">Closed</span>
 			{% elif rfq.quote_status == "Pending" %}
 			<span class="vendor-status-chip vendor-status-open">Open</span>
 			{% else %}
@@ -64,6 +66,10 @@
 			{% if rfq.submitted_quotation_name %}
 			<a href="{{ rfq.submitted_quotation_url }}" class="btn btn-sm btn-secondary">
 				View Quotation
+			</a>
+			{% elif rfq.draft_quotation_name %}
+			<a href="{{ rfq.draft_quotation_url }}" class="btn btn-sm btn-secondary">
+				Continue Draft
 			</a>
 			{% elif rfq.is_expired %}
 			<span class="btn btn-sm btn-danger vendor-rfq-closed-action">Closed</span>
