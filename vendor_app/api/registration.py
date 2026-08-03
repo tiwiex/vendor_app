@@ -1,4 +1,5 @@
 import base64
+import binascii
 import json
 import os
 
@@ -29,6 +30,7 @@ def get_registration_requirements():
 def submit_vendor_registration(data=None):
 	payload = _coerce_payload(data)
 	_validate_payload(payload)
+	_validate_required_files(payload)
 
 	existing = frappe.db.exists(
 		"Vendor Registration",
@@ -79,12 +81,29 @@ def _validate_payload(payload):
 	validate_email_address(payload.get("email"), throw=True)
 
 
+def _validate_required_files(payload):
+	files_by_key = {
+		item.get("requirement_key"): item
+		for item in payload.get("files") or []
+		if item.get("requirement_key") and cstr(item.get("content")).strip()
+	}
+	missing = [
+		item["label"]
+		for item in DEFAULT_REQUIREMENTS
+		if item.get("required") and not files_by_key.get(item["key"])
+	]
+	if missing:
+		frappe.throw(_("Missing required documents: {0}").format(", ".join(missing)))
+
+
 def _save_registration_file(file_payload, registration_name):
 	file_name = os.path.basename(cstr(file_payload.get("file_name") or "registration-file"))
 	ext = os.path.splitext(file_name)[1].lower()
 	if ext not in ALLOWED_EXTENSIONS:
 		frappe.throw(_("Unsupported file type for {0}. Upload PDF, PNG, JPG, or JPEG files.").format(file_name))
 	content = _decode_file_content(file_payload.get("content"))
+	if not content:
+		frappe.throw(_("{0} is empty. Upload a valid PDF, PNG, JPG, or JPEG file.").format(file_name))
 	if len(content) > MAX_FILE_BYTES:
 		frappe.throw(_("{0} is larger than the 5 MB upload limit.").format(file_name))
 	file_doc = save_file(file_name, content, "Vendor Registration", registration_name, is_private=1)
@@ -96,6 +115,6 @@ def _decode_file_content(content):
 	if "," in content and content.split(",", 1)[0].startswith("data:"):
 		content = content.split(",", 1)[1]
 	try:
-		return base64.b64decode(content)
-	except Exception:
+		return base64.b64decode(content, validate=True)
+	except (binascii.Error, ValueError):
 		frappe.throw(_("Could not read one of the uploaded files."))

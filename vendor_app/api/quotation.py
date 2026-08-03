@@ -93,6 +93,30 @@ def _get_supplier_quotation_valid_till(quotation_data):
 	return nowdate()
 
 
+def _get_rfq_title(rfq_name):
+	if not rfq_name:
+		return ""
+	fields = []
+	if frappe.db.has_column("Request for Quotation", "rfq_title"):
+		fields.append("rfq_title")
+	if frappe.db.has_column("Request for Quotation", "title"):
+		fields.append("title")
+	if not fields:
+		return ""
+	values = frappe.db.get_value("Request for Quotation", rfq_name, fields, as_dict=True)
+	if not values:
+		return ""
+	return values.get("rfq_title") or values.get("title") or ""
+
+
+def _apply_rfq_title_to_supplier_quotation(sq_doc, rfq_name):
+	if not rfq_name or not frappe.db.has_column("Supplier Quotation", "title"):
+		return
+	rfq_title = _get_rfq_title(rfq_name)
+	if rfq_title:
+		sq_doc.title = rfq_title
+
+
 @frappe.whitelist(allow_guest=True)
 def create_and_submit_quotation(quotation_data):
 	"""
@@ -185,6 +209,7 @@ def create_and_submit_quotation(quotation_data):
 				})
 		
 		_apply_rfq_opening_status(sq_doc, rfq_name)
+		_apply_rfq_title_to_supplier_quotation(sq_doc, rfq_name)
 
 		# Set missing values
 		sq_doc.flags.ignore_permissions = True
@@ -266,6 +291,7 @@ def create_draft_quotation(quotation_data):
 			sq_doc.terms = quotation_data.get("terms", "")
 			sq_doc.currency = quotation_data.get("currency") or sq_doc.currency
 			sq_doc.valid_till = _get_supplier_quotation_valid_till(quotation_data)
+			_apply_rfq_title_to_supplier_quotation(sq_doc, rfq_name)
 			sq_doc.items = []  # Clear existing items to re-add
 			sq_doc.technical_bid_docs = []  # Clear existing docs
 			sq_doc.commercial_bid_docs = []  # Clear existing docs
@@ -348,6 +374,7 @@ def create_draft_quotation(quotation_data):
 			"valid_till": _get_supplier_quotation_valid_till(quotation_data),
 			"terms": quotation_data.get("terms", ""),
 		})
+		_apply_rfq_title_to_supplier_quotation(sq_doc, rfq_name)
 		
 		# Add items
 		for item_data in quotation_data.get("items", []):
@@ -453,6 +480,7 @@ def update_draft_quotation(quotation_name, quotation_data):
 			sq_doc.currency = quotation_data.get("currency")
 
 		sq_doc.valid_till = quotation_data.get("valid_till") or sq_doc.valid_till or _get_supplier_quotation_valid_till(quotation_data)
+		_apply_rfq_title_to_supplier_quotation(sq_doc, rfq_name)
 		
 		# Clear existing items and docs and add new ones
 		sq_doc.items = []
@@ -550,6 +578,7 @@ def submit_draft_quotation(quotation_name):
 
 		_validate_rfq_portal_submission(rfq_name, sq_doc.supplier, exclude_quotation=sq_doc.name)
 		_apply_rfq_opening_status(sq_doc, rfq_name)
+		_apply_rfq_title_to_supplier_quotation(sq_doc, rfq_name)
 
 		# Submit the quotation
 		sq_doc.flags.ignore_permissions = True
