@@ -187,11 +187,39 @@ def get_context(context):
 				frappe.log_error(f"Error loading submitted quotation {submitted_quotation_dict['name']}: {e}", "RFQ Detail Page")
 				pass
 	
+	rfq_items_by_name = {item.name: item for item in (rfq_doc.items or []) if item.name}
+	rfq_items_by_code = {}
+	for item in (rfq_doc.items or []):
+		if item.item_code and item.item_code not in rfq_items_by_code:
+			rfq_items_by_code[item.item_code] = item
+
+	def get_rfq_item_for_quotation_item(sq_item):
+		rfq_item = None
+		if sq_item.request_for_quotation_item:
+			rfq_item = rfq_items_by_name.get(sq_item.request_for_quotation_item)
+		if not rfq_item and sq_item.item_code:
+			rfq_item = rfq_items_by_code.get(sq_item.item_code)
+		return rfq_item
+
+	def add_draft_item(draft_items, draft_items_map, sq_item):
+		rfq_item = get_rfq_item_for_quotation_item(sq_item)
+		if not rfq_item:
+			return
+		item_data = {
+			"idx": rfq_item.idx,
+			"item_code": sq_item.item_code,
+			"rate": sq_item.rate,
+			"qty": sq_item.qty
+		}
+		draft_items.append(item_data)
+		draft_items_map[rfq_item.idx] = item_data
+
 	# Get draft quotation if exists (for editing)
 	# Check if draft name is provided in URL
 	draft_name = frappe.form_dict.get("draft")
 	draft_quotation = None
 	draft_quotation_data = None
+	draft_quotation_items_map = {}
 	
 	if draft_name:
 		# Load specific draft quotation
@@ -199,21 +227,16 @@ def get_context(context):
 			draft_doc = frappe.get_doc("Supplier Quotation", draft_name)
 			if draft_doc.supplier == supplier and draft_doc.docstatus == 0:
 				draft_quotation = {"name": draft_doc.name}
-			draft_quotation_data = {
-				"name": draft_doc.name,
-				"terms": draft_doc.terms or "",
-				"currency": draft_doc.currency,
-				"technical_bid_docs": [{"name": d.document_name, "url": d.file_url, "size": d.file_size or ""} for d in (draft_doc.get("technical_bid_docs") or [])],
-				"commercial_bid_docs": [{"name": d.document_name, "url": d.file_url, "size": d.file_size or ""} for d in (draft_doc.get("commercial_bid_docs") or [])],
-				"items": []
-			}
-			for item in draft_doc.items:
-				draft_quotation_data["items"].append({
-					"idx": item.idx,
-					"item_code": item.item_code,
-					"rate": item.rate,
-					"qty": item.qty
-				})
+				draft_quotation_data = {
+					"name": draft_doc.name,
+					"terms": draft_doc.terms or "",
+					"currency": draft_doc.currency,
+					"technical_bid_docs": [{"name": d.document_name, "url": d.file_url, "size": d.file_size or ""} for d in (draft_doc.get("technical_bid_docs") or [])],
+					"commercial_bid_docs": [{"name": d.document_name, "url": d.file_url, "size": d.file_size or ""} for d in (draft_doc.get("commercial_bid_docs") or [])],
+					"items": []
+				}
+				for item in draft_doc.items:
+					add_draft_item(draft_quotation_data["items"], draft_quotation_items_map, item)
 		except:
 			pass
 	
@@ -232,19 +255,7 @@ def get_context(context):
 				"items": []
 			}
 			for item in draft_doc.items:
-				# Match items by RFQ item name
-				rfq_item_idx = None
-				for rfq_item in rfq_doc.items:
-					if rfq_item.name == item.request_for_quotation_item:
-						rfq_item_idx = rfq_item.idx
-						break
-				if rfq_item_idx:
-					draft_quotation_data["items"].append({
-						"idx": rfq_item_idx,
-						"item_code": item.item_code,
-						"rate": item.rate,
-						"qty": item.qty
-					})
+				add_draft_item(draft_quotation_data["items"], draft_quotation_items_map, item)
 	
 	context.doc = rfq_doc
 	context.supplier = supplier
@@ -261,6 +272,7 @@ def get_context(context):
 	context.submitted_quotation_items_map = submitted_quotation_items_map
 	context.draft_quotation = draft_quotation
 	context.draft_quotation_data = draft_quotation_data
+	context.draft_quotation_items_map = draft_quotation_items_map
 	context.pathname = "rfqs"
 	context.csrf_token = frappe.sessions.get_csrf_token()
 	context.title = rfq_name

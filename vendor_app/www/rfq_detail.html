@@ -281,7 +281,7 @@
 					class="form-control rfq-rate" 
 					id="rate-{{ item.idx }}"
 					data-idx="{{ item.idx }}"
-					value="{% if has_submitted_quotation and submitted_quotation_items_map %}{{ submitted_quotation_items_map.get(item.idx, {}).get('rate', 0) }}{% elif draft_quotation_data and draft_quotation_data.items %}{{ (draft_quotation_data.items | selectattr('idx', 'equalto', item.idx) | first).rate or 0 }}{% else %}0{% endif %}"
+					value="{% if has_submitted_quotation and submitted_quotation_items_map %}{{ submitted_quotation_items_map.get(item.idx, {}).get('rate', 0) }}{% elif draft_quotation_items_map and draft_quotation_items_map.get(item.idx) %}{{ draft_quotation_items_map[item.idx].rate or 0 }}{% else %}0{% endif %}"
 					min="0"
 					step="0.01"
 					{% if has_submitted_quotation %}readonly style="text-align: right; background-color: #e9ecef; cursor: not-allowed;"{% else %}required style="text-align: right;"{% endif %}
