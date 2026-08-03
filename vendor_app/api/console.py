@@ -660,7 +660,7 @@ def switch_console_user(user, reason=None):
 
 
 @frappe.whitelist()
-def create_committee(committee_name, minimum_no_of_members_needed_to_open=2, is_technical_bid_approval_committee=0):
+def create_committee(committee_name, minimum_no_of_members_needed_to_open=2):
     if not _can_manage_view("committee"):
         frappe.throw(_("You do not have permission to manage committees."), frappe.PermissionError)
     committee_name = (committee_name or "").strip()
@@ -675,8 +675,6 @@ def create_committee(committee_name, minimum_no_of_members_needed_to_open=2, is_
     doc.opening_minutes = 1
     doc.committee_register = 1
     doc.evaluation_minutes = 1
-    if frappe.db.has_column("Committee", "is_technical_bid_approval_committee"):
-        doc.is_technical_bid_approval_committee = int(is_technical_bid_approval_committee or 0)
     doc.insert(ignore_permissions=True)
     frappe.db.commit()
     return {"committee": doc.name}
@@ -693,7 +691,6 @@ def get_committee_setup(committee):
     return {
         "committee": doc.name,
         "minimum_no_of_members_needed_to_open": doc.minimum_no_of_members_needed_to_open,
-        "is_technical_bid_approval_committee": int(getattr(doc, "is_technical_bid_approval_committee", 0) or 0),
         "members": [
             {"user_signature": row.user_id, "user": row.user_id, "full_name": row.full_name, "signature": row.signature}
             for row in (doc.get("committee_members") or [])
@@ -731,25 +728,6 @@ def remove_committee_member(committee, user_signature):
     doc = frappe.get_doc("Committee", committee)
     doc.set("committee_members", [row for row in (doc.get("committee_members") or []) if row.user_id != user_signature])
     doc.save(ignore_permissions=True)
-    frappe.db.commit()
-    return get_committee_setup(committee)
-
-
-@frappe.whitelist()
-def update_committee_flags(committee, is_technical_bid_approval_committee=0):
-    if not _can_manage_view("committee"):
-        frappe.throw(_("You do not have permission to manage committees."), frappe.PermissionError)
-    if not committee or not frappe.db.exists("Committee", committee):
-        frappe.throw(_("Select a valid Committee."))
-    if not frappe.db.has_column("Committee", "is_technical_bid_approval_committee"):
-        frappe.throw(_("Technical approval committee field has not been installed. Run migrations first."))
-
-    frappe.db.set_value(
-        "Committee",
-        committee,
-        "is_technical_bid_approval_committee",
-        int(is_technical_bid_approval_committee or 0),
-    )
     frappe.db.commit()
     return get_committee_setup(committee)
 
@@ -1660,12 +1638,9 @@ def _get_recent_purchase_orders(company=None):
 def _get_committees():
     if not frappe.db.exists("DocType", "Committee"):
         return []
-    fields = ["name", "committee_name", "minimum_no_of_members_needed_to_open", "disabled", "modified"]
-    if frappe.db.has_column("Committee", "is_technical_bid_approval_committee"):
-        fields.append("is_technical_bid_approval_committee")
     rows = frappe.db.get_all(
         "Committee",
-        fields=fields,
+        fields=["name", "committee_name", "minimum_no_of_members_needed_to_open", "disabled", "modified"],
         order_by="modified desc",
         limit=50,
     )

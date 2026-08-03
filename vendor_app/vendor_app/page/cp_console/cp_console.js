@@ -2087,7 +2087,6 @@ class CPConsole {
 			fields: [
 				{ fieldtype: "Data", fieldname: "committee_name", label: __("Committee Name"), reqd: 1 },
 				{ fieldtype: "Int", fieldname: "minimum_no_of_members_needed_to_open", label: __("Minimum Members Required to Open"), default: 2, reqd: 1 },
-				{ fieldtype: "Check", fieldname: "is_technical_bid_approval_committee", label: __("Technical Bid Approval Committee") },
 			],
 			primary_action_label: __("Create"),
 			primary_action: (values) => {
@@ -2118,13 +2117,9 @@ class CPConsole {
 				${this.render_key_values([
 					[__("Committee"), data.committee],
 					[__("Minimum Required"), data.minimum_no_of_members_needed_to_open],
-					[__("Technical Approval"), data.is_technical_bid_approval_committee ? __("Yes") : __("No")],
 				])}
 				<div class="cp-console-modal-actions cp-console-modal-actions-left">
 					<button class="btn btn-primary btn-sm cp-console-add-committee-member" type="button">${__("Add Member")}</button>
-					<button class="btn btn-default btn-sm cp-console-toggle-technical-committee" type="button">
-						${data.is_technical_bid_approval_committee ? __("Unset Technical Approval") : __("Mark Technical Approval")}
-					</button>
 				</div>
 				${this.render_modal_table(data.members || [], [
 					{ label: __("Member"), key: "full_name" },
@@ -2141,23 +2136,6 @@ class CPConsole {
 		dialog.show();
 		load();
 		dialog.$wrapper.on("click.cp-console-committee", ".cp-console-add-committee-member", () => this.open_add_committee_member_dialog(committee, load));
-		dialog.$wrapper.on("click.cp-console-committee", ".cp-console-toggle-technical-committee", () => {
-			frappe.call({
-				method: "vendor_app.api.console.get_committee_setup",
-				args: { committee },
-				callback: (r) => {
-					const current = r.message && r.message.is_technical_bid_approval_committee ? 1 : 0;
-					frappe.call({
-						method: "vendor_app.api.console.update_committee_flags",
-						args: {
-							committee,
-							is_technical_bid_approval_committee: current ? 0 : 1,
-						},
-						callback: load,
-					});
-				},
-			});
-		});
 		dialog.$wrapper.on("click.cp-console-committee", ".cp-console-remove-committee-member", (event) => {
 			const userSignature = $(event.currentTarget).data("user-signature");
 			frappe.call({

@@ -44,13 +44,6 @@ fixtures = [
 				"Request for Quotation-currency",
 				"Request for Quotation-technical_evaluation_section",
 				"Request for Quotation-technical_evaluation_threshold",
-				"Request for Quotation-technical_approval_committee",
-				"Request for Quotation-technical_evaluation_column_break",
-				"Request for Quotation-technical_evaluation_status",
-				"Request for Quotation-technical_evaluation_approved_by",
-				"Request for Quotation-technical_evaluation_approved_on",
-				"Request for Quotation-technical_evaluation_remarks",
-				"Committee-is_technical_bid_approval_committee",
 				"Request for Quotation Item-source_requisition_items",
 			]]
 		],
@@ -79,7 +72,8 @@ fixtures = [
 # doctype_js = {"doctype" : "public/js/doctype.js"}
 doctype_js = {
 	"Request for Quotation": "public/js/request_for_quotation.js",
-	"Supplier Quotation": "public/js/supplier_quotation.js"
+	"Supplier Quotation": "public/js/supplier_quotation.js",
+	"Vendor Technical Evaluation": "public/js/vendor_technical_evaluation.js"
 }
 doctype_list_js = {"Supplier Quotation" : "public/js/supplier_quotation_list.js"}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
@@ -192,6 +186,10 @@ doc_events = {
 	},
 	"Supplier Quotation": {
 		"on_submit": "vendor_app.utils.email_notifications.send_bid_notifications"
+	},
+	"Vendor Technical Evaluation": {
+		"validate": "vendor_app.api.technical_evaluation.validate_technical_evaluation",
+		"on_update": "vendor_app.api.technical_evaluation.handle_technical_evaluation_update"
 	}
 }
 

@@ -4,7 +4,6 @@
 frappe.ui.form.on("Request for Quotation", {
 	refresh(frm) {
 		set_technical_evaluation_defaults(frm);
-		set_technical_approval_committee_filter(frm);
 
 		if (frm.doc.docstatus !== 1) return;
 
@@ -28,22 +27,11 @@ frappe.ui.form.on("Request for Quotation", {
 			__("Tools")
 		);
 
-		if (!frm.fields_dict.technical_evaluation_status) return;
-
-		if (frm.doc.technical_evaluation_status !== "Approved") {
-			frm.add_custom_button(
-				__("Approve Technical Evaluation"),
-				() => open_technical_evaluation_approval_dialog(frm, "Approved"),
-				__("Technical Evaluation")
-			);
-		}
-		if (frm.doc.technical_evaluation_status !== "Rejected") {
-			frm.add_custom_button(
-				__("Reject Technical Evaluation"),
-				() => open_technical_evaluation_approval_dialog(frm, "Rejected"),
-				__("Technical Evaluation")
-			);
-		}
+		frm.add_custom_button(
+			__("Technical Evaluation"),
+			() => open_or_create_technical_evaluation(frm),
+			__("View")
+		);
 	},
 });
 
@@ -51,48 +39,17 @@ function set_technical_evaluation_defaults(frm) {
 	if (frm.fields_dict.technical_evaluation_threshold && !frm.doc.technical_evaluation_threshold) {
 		frm.set_value("technical_evaluation_threshold", 60);
 	}
-	if (frm.fields_dict.technical_evaluation_status && !frm.doc.technical_evaluation_status) {
-		frm.set_value("technical_evaluation_status", "Not Started");
-	}
 }
 
-function set_technical_approval_committee_filter(frm) {
-	if (!frm.fields_dict.technical_approval_committee) return;
-	frm.set_query("technical_approval_committee", () => ({
-		filters: {
-			is_technical_bid_approval_committee: 1,
-			disabled: 0,
-		},
-	}));
-}
-
-function open_technical_evaluation_approval_dialog(frm, status) {
-	const dialog = new frappe.ui.Dialog({
-		title: status === "Approved" ? __("Approve Technical Evaluation") : __("Reject Technical Evaluation"),
-		fields: [
-			{
-				fieldtype: "Small Text",
-				fieldname: "remarks",
-				label: __("Remarks"),
-			},
-		],
-		primary_action_label: status === "Approved" ? __("Approve") : __("Reject"),
-		primary_action(values) {
-			frappe.call({
-				method: "vendor_app.api.rfq_opening.approve_technical_evaluation",
-				args: {
-					rfq_name: frm.doc.name,
-					status,
-					remarks: values.remarks,
-				},
-				freeze: true,
-				freeze_message: __("Updating technical evaluation"),
-				callback() {
-					dialog.hide();
-					frm.reload_doc();
-				},
-			});
+function open_or_create_technical_evaluation(frm) {
+	frappe.call({
+		method: "vendor_app.api.technical_evaluation.get_or_create_for_rfq",
+		args: { rfq_name: frm.doc.name },
+		freeze: true,
+		freeze_message: __("Preparing technical evaluation"),
+		callback(r) {
+			const name = r.message && r.message.name;
+			if (name) frappe.set_route("Form", "Vendor Technical Evaluation", name);
 		},
 	});
-	dialog.show();
 }
