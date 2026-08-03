@@ -100,3 +100,22 @@ def get_duplicate_supplier_portal_users():
 		for user, suppliers in sorted(by_user.items())
 		if len(suppliers) > 1
 	]
+
+
+def validate_unique_rfq_supplier_emails(doc, method=None):
+	"""Prevent one RFQ invitation email from representing multiple suppliers."""
+	email_to_suppliers = {}
+	for row in doc.get("suppliers") or []:
+		email = (row.email_id or "").strip().lower()
+		if not email:
+			continue
+		email_to_suppliers.setdefault(email, set()).add(row.supplier)
+
+	duplicates = {email: sorted(suppliers) for email, suppliers in email_to_suppliers.items() if len(suppliers) > 1}
+	if duplicates:
+		messages = ["{0}: {1}".format(email, ", ".join(suppliers)) for email, suppliers in sorted(duplicates.items())]
+		frappe.throw(
+			_("Each RFQ supplier must have a unique invitation email. Please fix duplicate email addresses: {0}").format(
+				"; ".join(messages)
+			)
+		)

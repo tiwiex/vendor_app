@@ -41,27 +41,56 @@ def _count_supplier_rfq_quotations(supplier, rfq_name, exclude_quotation=None):
 
 
 def _validate_rfq_portal_submission(rfq_name, supplier, exclude_quotation=None):
-	if not rfq_name or not _rfq_opening_app_installed():
+	if not rfq_name:
 		return
 
-	if not _allow_multiple_supplier_quotations() and _count_supplier_rfq_quotations(supplier, rfq_name, exclude_quotation):
+	if _rfq_opening_app_installed() and not _allow_multiple_supplier_quotations() and _count_supplier_rfq_quotations(supplier, rfq_name, exclude_quotation):
 		frappe.throw(_("Supplier Quotation for Request for Quotation {0} already submitted").format(rfq_name))
+
+	_validate_rfq_submission_window(rfq_name)
+
+
+def _validate_rfq_submission_window(rfq_name):
+	if not rfq_name:
+		return
 
 	rfq = frappe.db.get_value(
 		"Request for Quotation",
 		rfq_name,
-		["closing_date", "closing_time"],
+		["docstatus", "status", "closing_date", "closing_time"],
 		as_dict=True,
 	)
-	if rfq and rfq.closing_date and rfq.closing_time:
-		closing_datetime = "{0} {1}".format(rfq.closing_date, rfq.closing_time)
+	if not rfq or rfq.docstatus != 1 or rfq.status == "Cancelled":
+		frappe.throw(_("This Request for Quotation is not open for supplier submission."))
+	if rfq.closing_date:
+		closing_time = rfq.closing_time or "23:59:59"
+		closing_datetime = "{0} {1}".format(rfq.closing_date, closing_time)
 		if get_datetime() > get_datetime(closing_datetime):
-			frappe.throw(_("Submission Closing Date and Time {0} has already passed").format(closing_datetime))
+			frappe.throw(_("This RFQ closed on {0}. Supplier submissions are no longer allowed.").format(closing_datetime))
 
 
 def _apply_rfq_opening_status(sq_doc, rfq_name):
 	if rfq_name and _rfq_opening_app_installed() and not _skip_committee_opening(rfq_name):
 		sq_doc.submission_status = "Pending"
+
+
+def _get_supplier_quotation_valid_till(quotation_data):
+	valid_till = quotation_data.get("valid_till")
+	if valid_till:
+		return valid_till
+
+	rfq_name = quotation_data.get("rfq_name")
+	if rfq_name:
+		rfq_dates = frappe.db.get_value(
+			"Request for Quotation",
+			rfq_name,
+			["closing_date", "schedule_date"],
+			as_dict=True,
+		)
+		if rfq_dates:
+			return rfq_dates.get("closing_date") or rfq_dates.get("schedule_date") or nowdate()
+
+	return nowdate()
 
 
 @frappe.whitelist(allow_guest=True)
@@ -82,6 +111,7 @@ def create_and_submit_quotation(quotation_data):
 		rfq_name = quotation_data.get("rfq_name")
 		supplier = quotation_data.get("supplier")
 		validate_user_can_act_for_supplier(supplier)
+		_validate_rfq_submission_window(rfq_name)
 		_validate_rfq_portal_submission(rfq_name, supplier)
 
 		# Get currency if not provided
@@ -95,20 +125,7 @@ def create_and_submit_quotation(quotation_data):
 		)
 		
 		# Use the RFQ closing date as the supplier quotation validity date by default.
-		valid_till = quotation_data.get("valid_till")
-		if not valid_till and quotation_data.get("rfq_name"):
-			rfq_dates = frappe.db.get_value(
-				"Request for Quotation",
-				quotation_data.get("rfq_name"),
-				["closing_date", "schedule_date"],
-				as_dict=True,
-			)
-			if rfq_dates:
-				valid_till = rfq_dates.get("closing_date") or rfq_dates.get("schedule_date")
-		
-		# Fallback to today if still not set
-		if not valid_till:
-			valid_till = nowdate()
+		valid_till = _get_supplier_quotation_valid_till(quotation_data)
 		
 		# Create Supplier Quotation document
 		sq_doc = frappe.get_doc({
@@ -248,6 +265,7 @@ def create_draft_quotation(quotation_data):
 			# Update quotation fields
 			sq_doc.terms = quotation_data.get("terms", "")
 			sq_doc.currency = quotation_data.get("currency") or sq_doc.currency
+			sq_doc.valid_till = _get_supplier_quotation_valid_till(quotation_data)
 			sq_doc.items = []  # Clear existing items to re-add
 			sq_doc.technical_bid_docs = []  # Clear existing docs
 			sq_doc.commercial_bid_docs = []  # Clear existing docs
@@ -327,6 +345,7 @@ def create_draft_quotation(quotation_data):
 			"conversion_rate": 1.0,
 			"buying_price_list": buying_price_list,
 			"transaction_date": nowdate(),
+			"valid_till": _get_supplier_quotation_valid_till(quotation_data),
 			"terms": quotation_data.get("terms", ""),
 		})
 		
@@ -413,6 +432,13 @@ def update_draft_quotation(quotation_name, quotation_data):
 		
 		# Validate user has unambiguous supplier access
 		validate_user_can_act_for_supplier(sq_doc.supplier)
+		rfq_name = quotation_data.get("rfq_name")
+		if not rfq_name:
+			for item in sq_doc.items:
+				if item.request_for_quotation:
+					rfq_name = item.request_for_quotation
+					break
+		_validate_rfq_submission_window(rfq_name)
 		
 		# Check if it's a draft
 		if sq_doc.docstatus != 0:
@@ -425,6 +451,8 @@ def update_draft_quotation(quotation_name, quotation_data):
 		# Update currency if provided
 		if "currency" in quotation_data:
 			sq_doc.currency = quotation_data.get("currency")
+
+		sq_doc.valid_till = quotation_data.get("valid_till") or sq_doc.valid_till or _get_supplier_quotation_valid_till(quotation_data)
 		
 		# Clear existing items and docs and add new ones
 		sq_doc.items = []

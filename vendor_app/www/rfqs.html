@@ -15,14 +15,23 @@
 			<a href="{{ rfq.detail_url }}" style="text-decoration: none; color: inherit;">
 				<span class="indicator gray">{{ rfq.name }}</span>
 			</a>
-			<div class="vendor-rfq-date">{{ rfq.formatted_date }}</div>
+			<div class="vendor-rfq-date">Issued {{ rfq.formatted_date }}</div>
+			{% if rfq.closing_display %}
+			<div class="vendor-rfq-closing">
+				<span>Closes</span>
+				<strong>{{ rfq.closing_display }}</strong>
+			</div>
+			{% endif %}
 		</div>
 		<div class="vendor-rfq-purpose-col">
 			<a href="{{ rfq.detail_url }}" class="vendor-rfq-title">{{ rfq.display_title }}</a>
 		</div>
 		<div class="vendor-rfq-status-col">
+			{% if rfq.closing_relative and not rfq.is_expired %}
+			<div class="vendor-rfq-closing-relative">{{ rfq.closing_relative }}</div>
+			{% endif %}
 			{% if rfq.is_expired %}
-			<span class="badge bg-danger">Expired</span>
+			<span class="badge bg-danger">Closed</span>
 			{% elif rfq.quote_status == "Received" %}
 			<span class="badge bg-primary">Submitted</span>
 			{% elif rfq.quote_status == "Pending" %}
@@ -36,6 +45,10 @@
 					<a href="{{ rfq.submitted_quotation_url }}" class="vendor-rfq-quotation-link">
 						View Quotation: {{ rfq.submitted_quotation_name }}
 					</a>
+				</div>
+				{% elif rfq.is_expired %}
+				<div style="margin-top: 0.25rem;">
+					<span class="btn btn-sm btn-danger vendor-rfq-closed-action">Closed</span>
 				</div>
 				{% endif %}
 			</div>

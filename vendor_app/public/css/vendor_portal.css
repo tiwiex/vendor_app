@@ -686,6 +686,45 @@ body {
 	font-size: 0.9rem;
 }
 
+.vendor-rfq-closing {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35rem;
+	margin-top: 0.6rem;
+	padding: 0.25rem 0.5rem;
+	border-radius: 6px;
+	background: #fff4e5;
+	border: 1px solid #ffd8a8;
+	color: #8a4b00;
+	font-size: 0.85rem;
+	font-weight: 650;
+}
+
+.vendor-rfq-closing span {
+	text-transform: uppercase;
+	font-size: 0.68rem;
+	letter-spacing: 0;
+}
+
+.vendor-rfq-closing strong {
+	color: #5f3200;
+	font-size: 0.92rem;
+}
+
+.vendor-rfq-closing-relative {
+	margin: 0 0 0.35rem;
+	color: #8a4b00;
+	font-size: 0.82rem;
+	font-weight: 650;
+}
+
+.vendor-rfq-closed-action,
+.vendor-rfq-closed-action:hover,
+.vendor-rfq-closed-action:focus {
+	color: #fff !important;
+	cursor: default;
+}
+
 .vendor-rfq-title {
 	display: inline-block;
 	color: var(--text-primary);

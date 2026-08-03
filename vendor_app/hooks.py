@@ -176,6 +176,10 @@ doc_events = {
 	"Material Request": {
 		"on_submit": "vendor_app.api.console.handle_material_request_submit"
 	},
+	"Request for Quotation": {
+		"validate": "vendor_app.utils.supplier_portal.validate_unique_rfq_supplier_emails",
+		"on_submit": "vendor_app.api.console.handle_rfq_submit"
+	},
 	"Supplier": {
 		"validate": "vendor_app.utils.supplier_portal.validate_unique_supplier_portal_users"
 	},

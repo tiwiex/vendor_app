@@ -3,7 +3,7 @@
 
 import frappe
 from frappe import _
-from frappe.utils import formatdate, getdate, nowdate
+from frappe.utils import formatdate, get_datetime, getdate, now_datetime
 from vendor_app.utils.supplier_portal import get_unique_supplier_for_user
 
 
@@ -41,6 +41,8 @@ def get_rfqs_for_supplier(supplier):
 			rfq.name,
 			{rfq_title_select}
 			rfq.transaction_date,
+			rfq.closing_date,
+			rfq.closing_time,
 			rfq.status,
 			rfq.company,
 			rfq.message_for_supplier,
@@ -67,8 +69,13 @@ def get_rfqs_for_supplier(supplier):
 	from urllib.parse import quote
 	for rfq in rfqs:
 		rfq_name = str(rfq.name)  # Ensure it's a string
-		rfq.formatted_date = formatdate(rfq.transaction_date)
-		rfq.is_expired = getdate(rfq.transaction_date) < getdate(nowdate()) - frappe.utils.relativedelta(days=30)
+		rfq.formatted_date = _format_date_display(rfq.transaction_date)
+		rfq.closing_display = _format_closing_display(rfq.closing_date, rfq.closing_time)
+		rfq.closing_relative = _format_closing_relative(rfq.closing_date, rfq.closing_time)
+		rfq.is_expired = False
+		if rfq.closing_date:
+			closing_time = rfq.closing_time or "23:59:59"
+			rfq.is_expired = now_datetime() > get_datetime(f"{rfq.closing_date} {closing_time}")
 		# Keep the item available for detail context, but never use it as the RFQ title.
 		first_item = frappe.get_all("Request for Quotation Item", 
 			filters={"parent": rfq_name}, 
@@ -106,3 +113,33 @@ def get_rfqs_for_supplier(supplier):
 			rfq.submitted_quotation_workflow_state = None
 	
 	return rfqs
+
+
+def _format_closing_display(closing_date, closing_time=None):
+	if not closing_date:
+		return ""
+	time_value = closing_time or "23:59:59"
+	closing_dt = get_datetime(f"{closing_date} {time_value}")
+	return closing_dt.strftime("%A, %d %B at %H:%M")
+
+
+def _format_date_display(value):
+	if not value:
+		return ""
+	return get_datetime(value).strftime("%A, %d %B")
+
+
+def _format_closing_relative(closing_date, closing_time=None):
+	if not closing_date:
+		return ""
+	time_value = closing_time or "23:59:59"
+	closing_dt = get_datetime(f"{closing_date} {time_value}")
+	now_dt = now_datetime()
+	if closing_dt < now_dt:
+		return _("Closed")
+	days = (getdate(closing_date) - getdate(now_dt)).days
+	if days <= 0:
+		return _("Closes today")
+	if days == 1:
+		return _("1 day to go")
+	return _("{0} days to go").format(days)

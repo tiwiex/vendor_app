@@ -101,6 +101,119 @@ DEFAULT_CONSOLE_PERMISSIONS = [
 
 
 @frappe.whitelist()
+def send_rfq_supplier_emails(rfq_name):
+    """Send RFQ emails to managed Supplier portal users only.
+
+    ERPNext's standard RFQ sender creates Website Users and appends the supplier-row
+    email to Supplier.portal_users. This app treats portal access as explicit C&P
+    console setup, so RFQ contact emails are delivery metadata only and are never
+    converted into login accounts by the email send action.
+    """
+    from erpnext.buying.doctype.request_for_quotation.request_for_quotation import check_portal_enabled
+
+    check_portal_enabled("Request for Quotation")
+    rfq = frappe.get_doc("Request for Quotation", rfq_name)
+    if rfq.docstatus != 1:
+        frappe.throw(_("RFQ must be submitted before supplier emails can be sent."))
+
+    expected_suppliers = [row.supplier for row in rfq.suppliers if row.supplier and row.send_email and not row.email_sent]
+    recipient_map = _get_rfq_supplier_portal_recipients(rfq)
+    _validate_rfq_supplier_recipient_map(expected_suppliers, recipient_map)
+
+    link = rfq.get_link()
+    sent_suppliers = []
+    for rfq_supplier in rfq.suppliers:
+        if not rfq_supplier.send_email or rfq_supplier.email_sent:
+            continue
+        recipients = recipient_map.get(rfq_supplier.supplier) or []
+        if not recipients:
+            continue
+
+        mail_row = frappe._dict(rfq_supplier.as_dict())
+        mail_row.email_id = recipients
+        rfq.validate_email_id(mail_row)
+        rfq.update_supplier_part_no(rfq_supplier.supplier)
+        rfq.supplier_rfq_mail(mail_row, "", link)
+        rfq_supplier.email_sent = 1
+        rfq_supplier.save(ignore_permissions=True)
+        sent_suppliers.append(rfq_supplier.supplier)
+
+    _create_rfq_opening_tasks_if_needed(rfq)
+    return {"rfq": rfq.name, "sent_suppliers": sent_suppliers}
+
+
+def _get_rfq_supplier_portal_recipients(rfq):
+    suppliers = [row.supplier for row in rfq.suppliers if row.supplier and row.send_email]
+    if not suppliers:
+        return {}
+
+    rows = frappe.db.sql(
+        """
+        SELECT pu.parent AS supplier, pu.user
+        FROM `tabPortal User` pu
+        INNER JOIN `tabUser` u ON u.name = pu.user
+        WHERE pu.parenttype = 'Supplier'
+          AND pu.parent IN %(suppliers)s
+          AND COALESCE(pu.user, '') != ''
+          AND u.enabled = 1
+        ORDER BY pu.parent, pu.idx, pu.user
+        """,
+        {"suppliers": tuple(set(suppliers))},
+        as_dict=1,
+    )
+
+    recipient_map = {}
+    for row in rows:
+        recipient_map.setdefault(row.supplier, []).append(row.user)
+    return recipient_map
+
+
+def _validate_rfq_supplier_recipient_map(expected_suppliers, recipient_map):
+    missing = [supplier for supplier in expected_suppliers if not recipient_map.get(supplier)]
+    by_user = {}
+
+    for supplier, users in recipient_map.items():
+        for user in users:
+            by_user.setdefault(user.lower(), {"user": user, "suppliers": set()})["suppliers"].add(supplier)
+
+    duplicate_users = {
+        details["user"]: sorted(details["suppliers"])
+        for details in by_user.values()
+        if len(details["suppliers"]) > 1
+    }
+
+    if missing:
+        frappe.throw(
+            _("Cannot send RFQ emails because these suppliers do not have an enabled portal user: {0}").format(
+                ", ".join(sorted(missing))
+            )
+        )
+
+    if duplicate_users:
+        messages = ["{0}: {1}".format(user, ", ".join(suppliers)) for user, suppliers in sorted(duplicate_users.items())]
+        frappe.throw(_("A supplier portal user cannot be shared across RFQ suppliers: {0}").format("; ".join(messages)))
+
+
+def handle_rfq_submit(doc, method=None):
+    send_rfq_supplier_emails(doc.name)
+
+
+def _create_rfq_opening_tasks_if_needed(rfq):
+    try:
+        from rfq_opening_process.rfq_opening_process.doctype.request_for_quotation.request_for_quotation import (
+            create_quote_or_bid_opening,
+            skip_supplier_quotation_opening_by_committee,
+        )
+    except Exception:
+        return
+
+    if skip_supplier_quotation_opening_by_committee(rfq.name):
+        return
+
+    create_quote_or_bid_opening(rfq)
+
+
+@frappe.whitelist()
 def get_console_data(company=None):
     if not _has_console_access():
         frappe.throw(_("You do not have permission to access the C&P Console."))
@@ -439,7 +552,6 @@ def generate_rfq_from_requisition(name, preview=0):
     if not rfq.get("items"):
         frappe.throw(_("No remaining requisition items are available for RFQ."))
 
-    rfq.rfq_title = rfq.get("rfq_title") or _("RFQ for {0}").format(name)
     if cint(preview):
         return _rfq_generation_response(rfq, preview=True)
 
@@ -462,7 +574,6 @@ def generate_rfq_from_requisition_items(items, preview=0):
     rfq = _make_rfq_from_requisition_items(item_names)
     if not rfq.get("items"):
         frappe.throw(_("No remaining selected requisition items are available for RFQ."))
-    rfq.rfq_title = rfq.get("rfq_title") or _("RFQ from selected requisition items")
     if cint(preview):
         return _rfq_generation_response(rfq, preview=True)
 

@@ -18,6 +18,7 @@ def execute():
 			"in_list_view": 1,
 			"in_standard_filter": 1,
 			"bold": 1,
+			"reqd": 1,
 			"description": "Short supplier-facing title or purpose for this Request for Quotation.",
 		}).insert(ignore_permissions=True)
 	else:
@@ -28,6 +29,7 @@ def execute():
 				"in_list_view": 1,
 				"in_standard_filter": 1,
 				"bold": 1,
+				"reqd": 1,
 				"description": "Short supplier-facing title or purpose for this Request for Quotation.",
 			},
 			update_modified=False,

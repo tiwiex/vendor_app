@@ -35,6 +35,10 @@ class CPConsole {
 		this.data = null;
 		this.supplierPayload = null;
 		this.supplierLoadInFlight = false;
+		this.backgroundPrefetchStarted = false;
+		this.backgroundPrefetchInFlight = false;
+		this.backgroundPrefetchTimers = [];
+		this.prefetchCache = {};
 		this.autoRefreshTimers = {};
 		this.autoRefreshInterval = null;
 		this.realtimeBound = false;
@@ -395,11 +399,11 @@ class CPConsole {
 			return;
 		}
 		if (this.currentView === "suppliers") {
-			this.load_suppliers({ reset: true, silent: !!options.silent });
+			this.load_suppliers({ reset: true, silent: !!options.silent, force: !!options.force });
 			return;
 		}
 		if (this.currentView === "requisition-items") {
-			this.load_requisition_items({ reset: true, silent: !!options.silent });
+			this.load_requisition_items({ reset: true, silent: !!options.silent, force: !!options.force });
 			return;
 		}
 		this.refresh(options);
@@ -426,11 +430,104 @@ class CPConsole {
 					this.currentView = firstView ? firstView.key : "dashboard";
 				}
 				this.render_current_view();
+				this.schedule_background_prefetch();
 			},
 			error: () => {
 				this.wrapper.find(".cp-console-content").html(`<div class="cp-console-empty text-danger">${__("Unable to load vendor console data.")}</div>`);
 			},
 		});
+	}
+
+	schedule_background_prefetch() {
+		if (this.backgroundPrefetchStarted || !this.data) return;
+		this.backgroundPrefetchStarted = true;
+		const run = () => this.run_background_prefetch_queue();
+		if (window.requestIdleCallback) {
+			window.requestIdleCallback(run, { timeout: 2500 });
+			return;
+		}
+		this.backgroundPrefetchTimers.push(window.setTimeout(run, 900));
+	}
+
+	run_background_prefetch_queue() {
+		if (this.backgroundPrefetchInFlight || !this.data) return;
+		const tasks = [
+			() => this.prefetch_requisition_items(),
+			() => this.prefetch_requirements(),
+			() => this.prefetch_supplier_next_page(),
+		].filter(Boolean);
+		const runNext = () => {
+			const task = tasks.shift();
+			if (!task) {
+				this.backgroundPrefetchInFlight = false;
+				return;
+			}
+			this.backgroundPrefetchInFlight = true;
+			task(() => {
+				this.backgroundPrefetchTimers.push(window.setTimeout(runNext, 450));
+			});
+		};
+		runNext();
+	}
+
+	prefetch_requisition_items(done) {
+		if (!this.can_view("requisition-items")) return done();
+		const cacheKey = this.get_requisition_items_cache_key("", 1);
+		if (this.prefetchCache[cacheKey]) return done();
+		frappe.call({
+			method: "vendor_app.api.console.get_requisition_item_pool",
+			args: { company: this.company, search: "", limit_start: 0, limit: 150, include_fully_sourced: 1 },
+			callback: (r) => {
+				this.prefetchCache[cacheKey] = r.message || { rows: [] };
+				done();
+			},
+			error: done,
+		});
+	}
+
+	prefetch_requirements(done) {
+		if (!this.can_view("requirements")) return done();
+		const cacheKey = this.get_requirements_cache_key({}, "");
+		if (this.prefetchCache[cacheKey]) return done();
+		frappe.call({
+			method: "vendor_app.api.console.get_vendor_requirements",
+			args: { filters: {}, search: "", limit: 500 },
+			callback: (r) => {
+				this.prefetchCache[cacheKey] = r.message || {};
+				done();
+			},
+			error: done,
+		});
+	}
+
+	prefetch_supplier_next_page(done) {
+		if (!this.can_view("suppliers") || this.onlySwitchSuppliers || this.searchText) return done();
+		const current = this.supplierPayload || {};
+		if (!current.has_more) return done();
+		const start = current.next_start || (current.rows || []).length;
+		const cacheKey = this.get_suppliers_cache_key(start, "", 0);
+		if (this.prefetchCache[cacheKey]) return done();
+		frappe.call({
+			method: "vendor_app.api.console.get_suppliers",
+			args: { search: "", limit_start: start, limit: 50, only_switch_users: 0 },
+			callback: (r) => {
+				this.prefetchCache[cacheKey] = r.message || { rows: [], has_more: false };
+				done();
+			},
+			error: done,
+		});
+	}
+
+	get_requisition_items_cache_key(search = this.searchText || "", includeFullySourced = this.includeFullySourcedItems ? 1 : 0) {
+		return `requisition-items:${search || ""}:${includeFullySourced ? 1 : 0}`;
+	}
+
+	get_requirements_cache_key(filters = this.requirementFilters || {}, search = this.requirementSearch || this.searchText || "") {
+		return `requirements:${JSON.stringify(filters || {})}:${search || ""}`;
+	}
+
+	get_suppliers_cache_key(start = 0, search = this.searchText || "", onlySwitchUsers = this.onlySwitchSuppliers ? 1 : 0) {
+		return `suppliers:${start || 0}:${search || ""}:${onlySwitchUsers ? 1 : 0}`;
 	}
 
 	render_current_view() {
@@ -568,6 +665,12 @@ class CPConsole {
 			this.wrapper.find(".cp-console-content").html(`<div class="cp-console-loading">${__("Loading requisition items...")}</div>`);
 		}
 		if (options.reset) this.selectedRequisitionItems = new Set();
+		const cacheKey = this.get_requisition_items_cache_key();
+		if (!options.force && this.prefetchCache[cacheKey]) {
+			this.requisitionItemPayload = this.prefetchCache[cacheKey];
+			this.render_requisition_items_view();
+			return;
+		}
 		frappe.call({
 			method: "vendor_app.api.console.get_requisition_item_pool",
 			args: {
@@ -579,6 +682,7 @@ class CPConsole {
 			},
 			callback: (r) => {
 				this.requisitionItemPayload = r.message || { rows: [] };
+				this.prefetchCache[cacheKey] = this.requisitionItemPayload;
 				this.render_requisition_items_view();
 			},
 			error: () => {
@@ -758,8 +862,28 @@ class CPConsole {
 		this.load_more_suppliers();
 	}
 
-	load_suppliers({ start = 0, append = false, reset = false, silent = false } = {}) {
+	load_suppliers({ start = 0, append = false, reset = false, silent = false, force = false } = {}) {
 		if (this.supplierLoadInFlight) return;
+		const requestedStart = reset ? 0 : start;
+		const cacheKey = this.get_suppliers_cache_key(requestedStart);
+		if (!force && this.prefetchCache[cacheKey]) {
+			const cachedPayload = this.prefetchCache[cacheKey];
+			if (append) {
+				const existingRows = (this.supplierPayload && this.supplierPayload.rows) || [];
+				const seen = new Set(existingRows.map((row) => row.name));
+				this.supplierPayload = {
+					...cachedPayload,
+					rows: existingRows.concat((cachedPayload.rows || []).filter((row) => !seen.has(row.name))),
+					limit_start: 0,
+				};
+			} else {
+				this.supplierPayload = cachedPayload;
+			}
+			this.data = this.data || {};
+			this.data.recent_suppliers = this.supplierPayload.rows || [];
+			this.render_suppliers_view();
+			return;
+		}
 		this.supplierLoadInFlight = true;
 		if (!append && !silent) {
 			this.wrapper.find(".cp-console-content").html(`<div class="cp-console-loading">${__("Loading suppliers...")}</div>`);
@@ -768,7 +892,7 @@ class CPConsole {
 		}
 		frappe.call({
 			method: "vendor_app.api.console.get_suppliers",
-			args: { search: this.searchText || "", limit_start: reset ? 0 : start, limit: 50, only_switch_users: this.onlySwitchSuppliers ? 1 : 0 },
+			args: { search: this.searchText || "", limit_start: requestedStart, limit: 50, only_switch_users: this.onlySwitchSuppliers ? 1 : 0 },
 			callback: (r) => {
 				const payload = r.message || { rows: [], has_more: false };
 				if (append) {
@@ -777,6 +901,7 @@ class CPConsole {
 					payload.rows = existingRows.concat((payload.rows || []).filter((row) => !seen.has(row.name)));
 					payload.limit_start = 0;
 				}
+				this.prefetchCache[cacheKey] = payload;
 				this.supplierPayload = payload;
 				this.data = this.data || {};
 				this.data.recent_suppliers = payload.rows || [];
@@ -985,11 +1110,18 @@ class CPConsole {
 		if (!options.silent) {
 			this.set_content(`<div class="cp-console-loading">${__("Loading requirements...")}</div>`);
 		}
+		const cacheKey = this.get_requirements_cache_key();
+		if (!options.force && this.prefetchCache[cacheKey]) {
+			this.requirementsPayload = this.prefetchCache[cacheKey];
+			this.render_requirements(this.requirementsPayload);
+			return;
+		}
 		frappe.call({
 			method: "vendor_app.api.console.get_vendor_requirements",
 			args: { filters: this.requirementFilters || {}, search: this.requirementSearch || this.searchText || "", limit: 500 },
 			callback: (r) => {
 				this.requirementsPayload = r.message || {};
+				this.prefetchCache[cacheKey] = this.requirementsPayload;
 				this.render_requirements(this.requirementsPayload);
 			},
 			error: () => this.set_content(`<div class="cp-console-empty text-danger">${__("Unable to load C&P requirements.")}</div>`),

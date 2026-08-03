@@ -14,7 +14,13 @@
 	<li class="web-list-item vendor-rfq-list-item">
 		<div class="vendor-rfq-number-col">
 			<a href="{{ rfq.detail_url }}"><span class="indicator gray">{{ rfq.name }}</span></a>
-			<div class="vendor-rfq-date">{{ rfq.formatted_date }}</div>
+			<div class="vendor-rfq-date">Issued {{ rfq.formatted_date }}</div>
+			{% if rfq.closing_display %}
+			<div class="vendor-rfq-closing">
+				<span>Closes</span>
+				<strong>{{ rfq.closing_display }}</strong>
+			</div>
+			{% endif %}
 		</div>
 		<div class="vendor-rfq-purpose-col">
 			<a href="{{ rfq.detail_url }}" class="vendor-rfq-title">{{ rfq.display_title }}</a>
@@ -29,10 +35,15 @@
 			{% endif %}
 		</div>
 		<div class="vendor-rfq-action-col">
+			{% if rfq.closing_relative and not rfq.is_expired %}
+			<div class="vendor-rfq-closing-relative">{{ rfq.closing_relative }}</div>
+			{% endif %}
 			{% if rfq.submitted_quotation_name %}
 			<a href="{{ rfq.submitted_quotation_url }}" class="btn btn-sm btn-secondary">
 				View Quotation: {{ rfq.submitted_quotation_name }}
 			</a>
+			{% elif rfq.is_expired %}
+			<span class="btn btn-sm btn-danger vendor-rfq-closed-action">Closed</span>
 			{% else %}
 			<a href="{{ rfq.detail_url }}" class="btn btn-sm btn-primary">Open</a>
 			{% endif %}

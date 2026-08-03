@@ -22,3 +22,4 @@ vendor_app.patches.create_supplier_portal_users_from_supplier_email
 vendor_app.patches.sync_vendor_requirements
 vendor_app.patches.setup_requisition_approval
 vendor_app.patches.add_purchase_order_console_permission
+vendor_app.patches.ensure_committee_access_roles

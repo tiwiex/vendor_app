@@ -5,11 +5,14 @@ frappe.ui.form.on("Request for Quotation", {
 	refresh(frm) {
 		if (frm.doc.docstatus !== 1) return;
 
+		frm.remove_custom_button(__("Send Emails to Suppliers"), __("Tools"));
+		setTimeout(() => frm.remove_custom_button(__("Send Emails to Suppliers"), __("Tools")), 300);
+
 		frm.add_custom_button(
 			__("Send RFQ Emails Now"),
 			() => {
 				frappe.call({
-					method: "erpnext.buying.doctype.request_for_quotation.request_for_quotation.send_supplier_emails",
+					method: "vendor_app.api.console.send_rfq_supplier_emails",
 					freeze: true,
 					freeze_message: __("Sending RFQ emails to suppliers"),
 					args: { rfq_name: frm.doc.name },
