@@ -2,9 +2,10 @@
 # License: MIT
 
 import json
+import datetime
 import frappe
 from frappe import _
-from frappe.utils import formatdate, getdate
+from frappe.utils import formatdate, get_time, getdate, get_datetime, now_datetime
 from vendor_app.utils.supplier_portal import get_unique_supplier_for_user
 import frappe.sessions
 
@@ -59,6 +60,20 @@ def _get_rfq_attachments(rfq_name):
 		for row in files
 		if row.file_url
 	]
+
+
+def _is_rfq_expired(rfq_doc):
+	if not rfq_doc.closing_date:
+		return False
+	closing_time = rfq_doc.closing_time
+	if isinstance(closing_time, datetime.timedelta):
+		closing_time = (datetime.datetime.min + closing_time).time()
+	elif isinstance(closing_time, str) and closing_time.strip():
+		closing_time = get_time(closing_time)
+	elif not closing_time:
+		closing_time = datetime.time(23, 59, 59)
+	closing_datetime = datetime.datetime.combine(getdate(rfq_doc.closing_date), closing_time)
+	return now_datetime() > get_datetime(closing_datetime)
 
 
 def get_context(context):
@@ -268,6 +283,7 @@ def get_context(context):
 	context.currency_options = currency_options
 	context.existing_quotations = existing_quotations
 	context.has_submitted_quotation = has_submitted_quotation
+	context.is_expired = _is_rfq_expired(rfq_doc)
 	context.submitted_quotation = submitted_quotation
 	context.submitted_quotation_items_map = submitted_quotation_items_map
 	context.draft_quotation = draft_quotation

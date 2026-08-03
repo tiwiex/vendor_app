@@ -38,9 +38,11 @@
 	<div style="color: var(--text-secondary); font-size: 0.9rem;">{{ doc.company or "" }}</div>
 	<div style="display: flex; align-items: center; gap: 1rem;">
 		<span style="color: var(--text-secondary); font-size: 0.9rem;">{{ doc.get_formatted("transaction_date") }}</span>
-		{% if not has_submitted_quotation %}
+		{% if not has_submitted_quotation and not is_expired %}
 		<button type="button" class="btn btn-secondary" onclick="saveDraftQuotation()" id="save-draft-btn">Save as Draft</button>
 		<button type="button" class="btn btn-primary" onclick="submitQuotation()" id="make-quotation-btn">Make Quotation</button>
+		{% elif is_expired and not has_submitted_quotation %}
+		<span class="btn btn-sm btn-danger vendor-rfq-closed-action">Closed</span>
 		{% endif %}
 	</div>
 </div>
@@ -284,7 +286,7 @@
 					value="{% if has_submitted_quotation and submitted_quotation_items_map %}{{ submitted_quotation_items_map.get(item.idx, {}).get('rate', 0) }}{% elif draft_quotation_items_map and draft_quotation_items_map.get(item.idx) %}{{ draft_quotation_items_map[item.idx].rate or 0 }}{% else %}0{% endif %}"
 					min="0"
 					step="0.01"
-					{% if has_submitted_quotation %}readonly style="text-align: right; background-color: #e9ecef; cursor: not-allowed;"{% else %}required style="text-align: right;"{% endif %}
+					{% if has_submitted_quotation or is_expired %}readonly style="text-align: right; background-color: #e9ecef; cursor: not-allowed;"{% else %}required style="text-align: right;"{% endif %}
 				>
 			</div>
 				<div style="text-align: right;">
@@ -324,8 +326,8 @@
 			<select 
 				class="form-control" 
 				id="quotation_currency" 
-				{% if not has_submitted_quotation %}required{% else %}disabled{% endif %}
-				style="{% if has_submitted_quotation %}background-color: #e9ecef; cursor: not-allowed;{% endif %}"
+				{% if not has_submitted_quotation and not is_expired %}required{% else %}disabled{% endif %}
+				style="{% if has_submitted_quotation or is_expired %}background-color: #e9ecef; cursor: not-allowed;{% endif %}"
 			>
 				{% for curr in currency_options %}
 				<option value="{{ curr.value }}" data-symbol="{{ curr.symbol }}" {% if has_submitted_quotation and submitted_quotation %}{% if curr.value == submitted_quotation.currency %}selected{% endif %}{% elif curr.value == currency %}selected{% endif %}>
@@ -341,8 +343,8 @@
 				class="form-control" 
 				id="terms" 
 				rows="3" 
-				{% if has_submitted_quotation %}readonly{% endif %}
-				style="{% if has_submitted_quotation %}background-color: #e9ecef; cursor: not-allowed;{% endif %}"
+				{% if has_submitted_quotation or is_expired %}readonly{% endif %}
+				style="{% if has_submitted_quotation or is_expired %}background-color: #e9ecef; cursor: not-allowed;{% endif %}"
 			>{% if has_submitted_quotation and submitted_quotation %}{{ submitted_quotation.terms or "" }}{% elif draft_quotation_data %}{{ draft_quotation_data.terms }}{% endif %}</textarea>
 		</div>
 	</div>
@@ -366,9 +368,9 @@
 							<h6 class="fw-bold mb-3 text-dark border-bottom pb-2">1. Technical Bid</h6>
 							<p class="text-muted small mb-3">Upload technical specifications, drawings, and compliance documents.</p>
 							<div id="technical-docs-list" class="mb-3"></div>
-						{% if not has_submitted_quotation %}
-						<input type="file" id="technical_bid_docs" class="form-control" multiple>
-						{% endif %}
+							{% if not has_submitted_quotation and not is_expired %}
+							<input type="file" id="technical_bid_docs" class="form-control" multiple>
+							{% endif %}
 						</div>
 					</div>
 					<div class="col-md-6">
@@ -376,9 +378,9 @@
 							<h6 class="fw-bold mb-3 text-dark border-bottom pb-2">2. Commercial Bid</h6>
 							<p class="text-muted small mb-3">Upload pricing schedules and commercial terms.</p>
 							<div id="commercial-docs-list" class="mb-3"></div>
-						{% if not has_submitted_quotation %}
-						<input type="file" id="commercial_bid_docs" class="form-control" multiple>
-						{% endif %}
+							{% if not has_submitted_quotation and not is_expired %}
+							<input type="file" id="commercial_bid_docs" class="form-control" multiple>
+							{% endif %}
 						</div>
 					</div>
 				</div>
@@ -419,6 +421,8 @@
 	// Draft quotation data if exists
 	const draftQuotation = {{ draft_quotation_data | tojson if draft_quotation_data else "null" }};
 	const hasSubmittedQuotation = {{ "true" if has_submitted_quotation else "false" }};
+	const isExpired = {{ "true" if is_expired else "false" }};
+	const isReadOnly = hasSubmittedQuotation || isExpired;
 	const submittedQuotation = {{ submitted_quotation | tojson if submitted_quotation else "null" }};
 	let technicalBidDocs = [];
 	let commercialBidDocs = [];
@@ -439,7 +443,7 @@
 
 	function initializeRFQForm() {
 		// Only attach event handlers if not in read-only mode
-		if (!hasSubmittedQuotation) {
+		if (!isReadOnly) {
 			// Currency dropdown change handler
 			const currencySelect = document.getElementById('quotation_currency');
 			if (currencySelect) {
@@ -501,8 +505,8 @@
 		
 		// Render empty document lists if no draft or submitted quotation loaded
 		if (!draftQuotation && !submittedQuotation) {
-			renderDocList('technical-docs-list', technicalBidDocs, false, 'technical');
-			renderDocList('commercial-docs-list', commercialBidDocs, false, 'commercial');
+			renderDocList('technical-docs-list', technicalBidDocs, isReadOnly, 'technical');
+			renderDocList('commercial-docs-list', commercialBidDocs, isReadOnly, 'commercial');
 		}
 	}
 	
@@ -539,8 +543,8 @@
 		// Load document lists
 		technicalBidDocs = normalizeDocList(draftData.technical_bid_docs);
 		commercialBidDocs = normalizeDocList(draftData.commercial_bid_docs);
-		renderDocList('technical-docs-list', technicalBidDocs, hasSubmittedQuotation, 'technical');
-		renderDocList('commercial-docs-list', commercialBidDocs, hasSubmittedQuotation, 'commercial');
+		renderDocList('technical-docs-list', technicalBidDocs, isReadOnly, 'technical');
+		renderDocList('commercial-docs-list', commercialBidDocs, isReadOnly, 'commercial');
 	}
 	
 	function loadDraftQuotation(quotationName) {
