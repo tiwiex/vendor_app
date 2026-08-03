@@ -1,10 +1,11 @@
 # Copyright (c) 2024, Vendor App and Contributors
 # License: MIT
 
+import datetime
 import json
 import frappe
 from frappe import _
-from frappe.utils import getdate, nowdate, get_datetime, cint
+from frappe.utils import get_time, getdate, nowdate, get_datetime, cint
 from erpnext.accounts.party import get_party_account_currency
 from vendor_app.utils.supplier_portal import get_unique_supplier_for_user, validate_user_can_act_for_supplier
 
@@ -63,10 +64,20 @@ def _validate_rfq_submission_window(rfq_name):
 	if not rfq or rfq.docstatus != 1 or rfq.status == "Cancelled":
 		frappe.throw(_("This Request for Quotation is not open for supplier submission."))
 	if rfq.closing_date:
-		closing_time = rfq.closing_time or "23:59:59"
-		closing_datetime = "{0} {1}".format(rfq.closing_date, closing_time)
+		closing_datetime = _get_rfq_closing_datetime(rfq.closing_date, rfq.closing_time)
 		if get_datetime() > get_datetime(closing_datetime):
 			frappe.throw(_("This RFQ closed on {0}. Supplier submissions are no longer allowed.").format(closing_datetime))
+
+
+def _get_rfq_closing_datetime(closing_date, closing_time=None):
+	closing_date = getdate(closing_date)
+	if isinstance(closing_time, datetime.timedelta):
+		closing_time = (datetime.datetime.min + closing_time).time()
+	elif isinstance(closing_time, str) and closing_time.strip():
+		closing_time = get_time(closing_time)
+	elif not closing_time:
+		closing_time = datetime.time(23, 59, 59)
+	return datetime.datetime.combine(closing_date, closing_time)
 
 
 def _apply_rfq_opening_status(sq_doc, rfq_name):
@@ -259,6 +270,7 @@ def create_draft_quotation(quotation_data):
 		rfq_name = quotation_data.get("rfq_name")
 		supplier = quotation_data.get("supplier")
 		validate_user_can_act_for_supplier(supplier)
+		_validate_rfq_submission_window(rfq_name)
 		
 		# Check if a draft quotation already exists for this RFQ and supplier
 		existing_draft = None
