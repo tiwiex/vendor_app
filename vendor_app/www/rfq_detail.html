@@ -906,6 +906,7 @@ function calculateGrandTotal() {
 				terms: document.getElementById('terms').value,
 				technical_bid_docs: technicalBidDocs,
 				commercial_bid_docs: commercialBidDocs,
+				rfq_name: "{{ doc.name }}",
 				items: []
 			};
 
@@ -928,6 +929,11 @@ function calculateGrandTotal() {
 		});
 
 			if (quotationData.items.length === 0) {
+				isSubmitting = false;
+				if (submitBtn) {
+					submitBtn.disabled = false;
+					submitBtn.textContent = 'Make Quotation';
+				}
 				showAlert('Please enter a rate greater than zero for at least one item', 'danger');
 				return;
 			}
@@ -944,15 +950,50 @@ function calculateGrandTotal() {
 			// Submit quotation using fetch API
 			const formData = new FormData();
 			formData.append('quotation_data', JSON.stringify(quotationData));
-			
-			const response = await fetch('/api/method/vendor_app.api.quotation.create_and_submit_quotation', {
-				method: 'POST',
-				headers: {
-					'X-Frappe-CSRF-Token': getCSRFToken() || ''
-				},
-				credentials: 'include',
-				body: formData
-			});
+			let response;
+			if (draftName) {
+				formData.append('quotation_name', draftName);
+				response = await fetch('/api/method/vendor_app.api.quotation.update_draft_quotation', {
+					method: 'POST',
+					headers: {
+						'X-Frappe-CSRF-Token': getCSRFToken() || ''
+					},
+					credentials: 'include',
+					body: formData
+				});
+				const updateData = await parseResponse(response);
+				if (!updateData.message || !updateData.message.success) {
+					document.getElementById('loading-overlay').style.display = 'none';
+					isSubmitting = false;
+					if (submitBtn) {
+						submitBtn.disabled = false;
+						submitBtn.textContent = 'Make Quotation';
+					}
+					const errorMsg = updateData.message && updateData.message.message ? updateData.message.message : 'Error updating draft. Please try again.';
+					showAlert(errorMsg, 'danger');
+					return;
+				}
+
+				const submitData = new FormData();
+				submitData.append('quotation_name', draftName);
+				response = await fetch('/api/method/vendor_app.api.quotation.submit_draft_quotation', {
+					method: 'POST',
+					headers: {
+						'X-Frappe-CSRF-Token': getCSRFToken() || ''
+					},
+					credentials: 'include',
+					body: submitData
+				});
+			} else {
+				response = await fetch('/api/method/vendor_app.api.quotation.create_and_submit_quotation', {
+					method: 'POST',
+					headers: {
+						'X-Frappe-CSRF-Token': getCSRFToken() || ''
+					},
+					credentials: 'include',
+					body: formData
+				});
+			}
 			
 			const data = await parseResponse(response);
 			document.getElementById('loading-overlay').style.display = 'none';

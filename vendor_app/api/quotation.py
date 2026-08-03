@@ -43,12 +43,12 @@ def _count_supplier_rfq_quotations(supplier, rfq_name, exclude_quotation=None):
 
 def _validate_rfq_portal_submission(rfq_name, supplier, exclude_quotation=None):
 	if not rfq_name:
-		return
+		frappe.throw(_("Request for Quotation is required before supplier submission."))
+
+	_validate_rfq_submission_window(rfq_name)
 
 	if _rfq_opening_app_installed() and not _allow_multiple_supplier_quotations() and _count_supplier_rfq_quotations(supplier, rfq_name, exclude_quotation):
 		frappe.throw(_("Supplier Quotation for Request for Quotation {0} already submitted").format(rfq_name))
-
-	_validate_rfq_submission_window(rfq_name)
 
 
 def _validate_rfq_submission_window(rfq_name):
