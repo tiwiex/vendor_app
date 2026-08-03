@@ -856,6 +856,7 @@
 
 .cp-console-requirement-title-cell button strong,
 .cp-console-requirement-title-cell button span,
+.cp-console-requirement-title-cell button em,
 .cp-console-muted-block {
 	display: block;
 }
@@ -870,6 +871,15 @@
 	margin-top: 0.15rem;
 	color: var(--cp-muted);
 	font-size: 0.82rem;
+}
+
+.cp-console-requirement-title-cell button em {
+	margin-top: 0.35rem;
+	color: var(--cp-ink);
+	font-size: 0.82rem;
+	font-style: normal;
+	font-weight: 700;
+	line-height: 1.35;
 }
 
 .cp-console-requirement-inline {

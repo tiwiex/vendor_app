@@ -270,7 +270,6 @@ def create_draft_quotation(quotation_data):
 		rfq_name = quotation_data.get("rfq_name")
 		supplier = quotation_data.get("supplier")
 		validate_user_can_act_for_supplier(supplier)
-		_validate_rfq_submission_window(rfq_name)
 		
 		# Check if a draft quotation already exists for this RFQ and supplier
 		existing_draft = None
@@ -477,7 +476,6 @@ def update_draft_quotation(quotation_name, quotation_data):
 				if item.request_for_quotation:
 					rfq_name = item.request_for_quotation
 					break
-		_validate_rfq_submission_window(rfq_name)
 		
 		# Check if it's a draft
 		if sq_doc.docstatus != 0:

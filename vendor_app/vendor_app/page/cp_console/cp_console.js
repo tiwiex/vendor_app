@@ -1229,7 +1229,7 @@ class CPConsole {
 				<th>${__("Action")}</th>
 			</tr></thead>
 			<tbody>${rows.map((row) => `<tr>
-				<td class="cp-console-requirement-title-cell"><button type="button" data-requirement-open="${this.escape(row.name)}"><strong>${this.escape(row.requirement_id || row.name)}</strong><span>${this.escape(row.requirement_title || "")}</span></button></td>
+				<td class="cp-console-requirement-title-cell"><button type="button" data-requirement-open="${this.escape(row.name)}"><strong>${this.escape(row.requirement_id || row.name)}</strong><span>${this.escape(row.requirement_title || "")}</span>${row.business_requirement ? `<em>${this.escape(row.business_requirement)}</em>` : ""}</button></td>
 				<td><strong>${this.escape(row.phase || "")}</strong><span class="cp-console-muted-block">${this.escape(row.module_area || "")}</span></td>
 				<td>${canWrite ? this.requirement_inline_select(row, "scope_status") : this.status_pill(row.scope_status || __("Not Set"), this.requirement_color(row.scope_status))}</td>
 				<td>${canWrite ? this.requirement_inline_select(row, "coverage_status") : this.status_pill(row.coverage_status || __("Not Set"), this.requirement_color(row.coverage_status))}</td>
