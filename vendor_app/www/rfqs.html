@@ -3,17 +3,37 @@
 {% block title %}Request for Quotation{% endblock %}
 
 {% block page_header %}
-<h1>Request for Quotation</h1>
+<div class="vendor-rfq-page-heading">
+	<div>
+		<div class="vendor-page-kicker">Supplier workspace</div>
+		<h1>Request for Quotations</h1>
+		<p>Review active bid invitations, closing windows, and submitted quotation status.</p>
+	</div>
+	<div class="vendor-rfq-summary" aria-label="RFQ summary">
+		<div>
+			<span>{{ rfq_open_count or 0 }}</span>
+			<label>Open</label>
+		</div>
+		<div>
+			<span>{{ rfq_submitted_count or 0 }}</span>
+			<label>Submitted</label>
+		</div>
+		<div>
+			<span>{{ rfq_closed_count or 0 }}</span>
+			<label>Closed</label>
+		</div>
+	</div>
+</div>
 {% endblock %}
 
 {% block content %}
 {% if rfqs %}
-<ul class="web-list">
+<ul class="list-unstyled vendor-rfq-list">
 	{% for rfq in rfqs %}
-	<li class="web-list-item vendor-rfq-list-item">
+	<li class="vendor-rfq-list-item {% if rfq.is_expired %}is-closed{% elif rfq.submitted_quotation_name %}is-submitted{% endif %}">
 		<div class="vendor-rfq-number-col">
-			<a href="{{ rfq.detail_url }}" style="text-decoration: none; color: inherit;">
-				<span class="indicator gray">{{ rfq.name }}</span>
+			<a href="{{ rfq.detail_url }}" class="vendor-rfq-code">
+				{{ rfq.name }}
 			</a>
 			<div class="vendor-rfq-date">Issued {{ rfq.formatted_date }}</div>
 			{% if rfq.closing_display %}
@@ -25,31 +45,32 @@
 		</div>
 		<div class="vendor-rfq-purpose-col">
 			<a href="{{ rfq.detail_url }}" class="vendor-rfq-title">{{ rfq.display_title }}</a>
+			{% if rfq.company %}
+			<div class="vendor-rfq-company">{{ rfq.company }}</div>
+			{% endif %}
 		</div>
 		<div class="vendor-rfq-status-col">
 			{% if rfq.closing_relative and not rfq.is_expired %}
 			<div class="vendor-rfq-closing-relative">{{ rfq.closing_relative }}</div>
 			{% endif %}
 			{% if rfq.is_expired %}
-			<span class="badge bg-danger">Closed</span>
+			<span class="vendor-status-chip vendor-status-closed">Closed</span>
 			{% elif rfq.quote_status == "Received" %}
-			<span class="badge bg-primary">Submitted</span>
+			<span class="vendor-status-chip vendor-status-submitted">Submitted</span>
 			{% elif rfq.quote_status == "Pending" %}
-			<span class="badge bg-warning">Pending</span>
+			<span class="vendor-status-chip vendor-status-open">Open</span>
 			{% else %}
-			<span class="badge bg-secondary">{{ rfq.status }}</span>
+			<span class="vendor-status-chip vendor-status-muted">{{ rfq.status }}</span>
 			{% endif %}
 			<div class="vendor-rfq-actions">
 				{% if rfq.submitted_quotation_name %}
-				<div style="margin-top: 0.25rem;">
-					<a href="{{ rfq.submitted_quotation_url }}" class="vendor-rfq-quotation-link">
-						View Quotation: {{ rfq.submitted_quotation_name }}
-					</a>
-				</div>
+				<a href="{{ rfq.submitted_quotation_url }}" class="btn btn-sm btn-secondary">
+					View Quotation
+				</a>
 				{% elif rfq.is_expired %}
-				<div style="margin-top: 0.25rem;">
-					<span class="btn btn-sm btn-danger vendor-rfq-closed-action">Closed</span>
-				</div>
+				<span class="btn btn-sm btn-danger vendor-rfq-closed-action">Closed</span>
+				{% else %}
+				<a href="{{ rfq.detail_url }}" class="btn btn-sm btn-primary">Open RFQ</a>
 				{% endif %}
 			</div>
 		</div>
@@ -57,9 +78,9 @@
 	{% endfor %}
 </ul>
 {% else %}
-<div class="empty-state">
+<div class="empty-state vendor-empty-panel">
 	<h4>No RFQs Found</h4>
-	<p>You don't have any Request for Quotations assigned to you at the moment.</p>
+	<p>You do not have any Request for Quotations assigned to this supplier account.</p>
 </div>
 {% endif %}
 {% endblock %}

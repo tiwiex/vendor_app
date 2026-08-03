@@ -21,6 +21,10 @@ def get_context(context):
 	# Get all RFQs for this supplier
 	rfqs = get_rfqs_for_supplier(supplier)
 	context.rfqs = rfqs
+	context.rfq_total_count = len(rfqs)
+	context.rfq_open_count = len([r for r in rfqs if not r.get("is_expired") and not r.get("submitted_quotation_name")])
+	context.rfq_submitted_count = len([r for r in rfqs if r.get("submitted_quotation_name")])
+	context.rfq_closed_count = len([r for r in rfqs if r.get("is_expired")])
 	
 	# Get pending count for sidebar
 	context.pending_rfq_count = len([r for r in rfqs if r.get("quote_status") == "Pending"])
