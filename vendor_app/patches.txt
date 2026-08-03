@@ -23,3 +23,5 @@ vendor_app.patches.sync_vendor_requirements
 vendor_app.patches.setup_requisition_approval
 vendor_app.patches.add_purchase_order_console_permission
 vendor_app.patches.ensure_committee_access_roles
+vendor_app.patches.seed_vendor_faqs
+vendor_app.patches.setup_vendor_registration_workflow

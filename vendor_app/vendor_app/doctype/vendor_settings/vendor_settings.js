@@ -81,7 +81,8 @@ function render_vendor_role_guide(frm) {
 		['Vendor Bid Opening Committee', 'Receives bid-opening tasks and participates in technical/commercial opening.'],
 		['Vendor Bid Unsealer', 'Operational bid-opening helper role for controlled bid unsealing.'],
 		['Vendor User Switcher', 'Can use C&P Console switch-user testing when enabled.'],
-		['Requisition Approver', 'Reviews submitted procurement requisitions before C&P converts them to RFQs.']
+		['Requisition Approver', 'Reviews submitted procurement requisitions before C&P converts them to RFQs.'],
+		['Vendor Registration Approver', 'Approves or rejects vendor registrations and issues Supplier portal access.']
 	];
 	field.$wrapper.html(`
 		<div class="vendor-role-guide">

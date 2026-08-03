@@ -8,6 +8,7 @@ ROLES = [
 	"Vendor Bid Unsealer",
 	"Vendor User Switcher",
 	"Requisition Approver",
+	"Vendor Registration Approver",
 ]
 
 DEFAULT_CONSOLE_PERMISSIONS = [
@@ -50,10 +51,10 @@ DEFAULT_CONSOLE_PERMISSIONS = [
 	{
 		"view_key": "suppliers",
 		"label": "Suppliers",
-		"allowed_roles": "Vendor C&P Officer, Vendor Evaluator, Purchase Manager, System Manager",
+		"allowed_roles": "Vendor C&P Officer, Vendor Evaluator, Vendor Registration Approver, Purchase Manager, System Manager",
 		"create_roles": "Vendor C&P Officer, Purchase Manager, System Manager",
-		"edit_roles": "Vendor C&P Officer, Purchase Manager, System Manager",
-		"manage_roles": "Vendor C&P Officer, Purchase Manager, System Manager",
+		"edit_roles": "Vendor C&P Officer, Vendor Registration Approver, Purchase Manager, System Manager",
+		"manage_roles": "Vendor C&P Officer, Vendor Registration Approver, Purchase Manager, System Manager",
 		"allow_create": 1,
 		"allow_manage": 1,
 	},
@@ -61,7 +62,7 @@ DEFAULT_CONSOLE_PERMISSIONS = [
 		"view_key": "committee",
 		"label": "Committees",
 		"allowed_roles": "Vendor C&P Officer, Vendor Bid Opening Committee, Vendor Bid Unsealer, Purchase Manager, System Manager",
-		"manage_roles": "Vendor C&P Officer, Purchase Manager, System Manager",
+		"manage_roles": "Vendor C&P Officer, Vendor Registration Approver, Purchase Manager, System Manager",
 		"open_bid_roles": "Vendor Bid Opening Committee, Vendor Bid Unsealer, Purchase Manager, System Manager",
 		"allow_manage": 1,
 		"allow_open_bid": 1,

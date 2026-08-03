@@ -12,6 +12,7 @@ VENDOR_USER_ROLE_FIELDS = {
 	"Vendor Bid Unsealer": "bid_unsealer",
 	"Vendor User Switcher": "user_switcher",
 	"Requisition Approver": "requisition_approver",
+	"Vendor Registration Approver": "registration_approver",
 }
 
 

@@ -10,6 +10,7 @@
   "email_settings_section",
   "technical_bid_email",
   "commercial_bid_email",
+  "registration_email",
   "column_break_3",
   "send_technical_on_submit",
   "send_commercial_on_submit",
@@ -59,6 +60,13 @@
    "fieldname": "commercial_bid_email",
    "fieldtype": "Data",
    "label": "Commercial Bid Email",
+   "options": "Email"
+  },
+  {
+   "description": "Email address to receive new vendor registration review notifications",
+   "fieldname": "registration_email",
+   "fieldtype": "Data",
+   "label": "Vendor Registration Email",
    "options": "Email"
   },
   {

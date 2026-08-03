@@ -2,457 +2,237 @@
 
 {% block title %}Vendor Portal{% endblock %}
 
-{% block head_include %}
-{{ super() }}
-<style>
-	:root {
-		--vp-deep: #16355b;
-		--vp-mid: #1e4a7a;
-		--vp-gold: #d8b24a;
-		--vp-ink: #14263a;
-		--vp-muted: #62758a;
-		--vp-bg: #f2f4f8;
-		--vp-card: #ffffff;
-		--vp-border: #d9e1ec;
-	}
-
-	.vp-topbar {
-		display: flex;
-		justify-content: flex-end;
-		align-items: center;
-		flex-wrap: nowrap;
-		gap: 0.8rem;
-		padding: 0.2rem 0.55rem;
-		background: linear-gradient(90deg, #183a63 0%, #234c7f 100%);
-		border-radius: 0;
-		color: #fff;
-		margin: 0;
-		font-size: 0.74rem;
-		position: fixed;
-		top: 0;
-		left: 0;
-		right: 0;
-		width: 100%;
-		z-index: 1200;
-		border-bottom: 1px solid rgba(255, 255, 255, 0.14);
-		box-shadow: 0 4px 12px rgba(11, 32, 56, 0.18);
-	}
-
-	.vendor-portal-wrapper {
-		padding-top: 34px;
-	}
-
-	.vendor-sidebar {
-		top: 34px;
-		height: calc(100vh - 34px);
-	}
-
-	.vp-top-contact {
-		background: transparent;
-		padding: 0;
-		border-radius: 0;
-		white-space: nowrap;
-		line-height: 1.15;
-		display: inline-flex;
-		align-items: center;
-		gap: 0.5rem;
-		color: #ffffff;
-		font-size: 0.82rem;
-		font-weight: 600;
-	}
-
-	.vp-top-contact a {
-		color: #fff;
-		font-weight: 600;
-		text-decoration: underline;
-		font-size: 0.82rem;
-		background: transparent !important;
-	}
-
-	.vp-top-contact i {
-		font-size: 0.66rem;
-		color: #ffd166;
-		background: transparent !important;
-		border: 0;
-		width: auto;
-		height: auto;
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		border-radius: 0;
-		box-shadow: none;
-	}
-
-	.vp-top-contact p {
-		display: inline;
-		margin: 0;
-		color: #ffffff;
-		font-size: 0.82rem;
-		font-weight: 600;
-	}
-
-	.vp-top-contact p + p::before {
-		content: " | ";
-		opacity: 0.9;
-		color: rgba(255, 255, 255, 0.95);
-	}
-
-	.vp-top-contact br {
-		display: none;
-	}
-
-	.vp-top-contact * {
-		color: #ffffff;
-		font-size: 0.82rem;
-		font-weight: 600;
-		background: transparent !important;
-	}
-
-	.vp-hero-wrap {
-		display: grid;
-		grid-template-columns: 1.15fr 1fr;
-		border-radius: 0;
-		overflow: hidden;
-		background: #fff;
-		border: 1px solid var(--vp-border);
-	}
-
-	.vp-hero-left {
-		background: var(--vp-deep);
-		padding: 2.5rem 2.4rem;
-		color: #fff;
-	}
-
-	.vp-hero-tag {
-		font-size: 0.68rem;
-		letter-spacing: 0.11em;
-		font-weight: 700;
-		text-transform: uppercase;
-		color: var(--vp-gold);
-		margin-bottom: 1rem;
-	}
-
-	.vp-hero-left h1 {
-		font-size: 3rem;
-		line-height: 1.03;
-		margin: 0 0 1rem;
-		font-weight: 700;
-	}
-
-	.vp-hero-left p {
-		margin: 0;
-		font-size: 1.15rem;
-		line-height: 1.55;
-		max-width: 600px;
-		color: #d3deea;
-	}
-
-	.vp-hero-right {
-		position: relative;
-		padding: 2rem;
-		background:
-			linear-gradient(rgba(22, 53, 91, 0.18), rgba(22, 53, 91, 0.18)),
-			url('https://picsum.photos/960/620?random=23');
-		background-size: cover;
-		background-position: center;
-	}
-
-	.vp-doc-stack {
-		position: absolute;
-		right: 2rem;
-		bottom: 1.7rem;
-		width: min(310px, 70%);
-		height: 220px;
-	}
-
-	.vp-doc-stack span {
-		position: absolute;
-		left: 0;
-		right: 0;
-		height: 44px;
-		background: #fff;
-		border: 1px solid #d8e3ef;
-		border-radius: 8px;
-		box-shadow: 0 6px 16px rgba(18, 46, 77, 0.12);
-	}
-
-	.vp-doc-stack span:nth-child(1) { bottom: 0; transform: rotate(-2deg); }
-	.vp-doc-stack span:nth-child(2) { bottom: 18px; transform: rotate(2deg); }
-	.vp-doc-stack span:nth-child(3) { bottom: 36px; transform: rotate(-1deg); }
-	.vp-doc-stack span:nth-child(4) { bottom: 54px; transform: rotate(3deg); }
-	.vp-doc-stack span:nth-child(5) { bottom: 72px; transform: rotate(-2deg); }
-
-	.vp-kpis {
-		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
-		gap: 0.9rem;
-		margin-top: 1rem;
-	}
-
-	.vp-kpi {
-		background: var(--vp-card);
-		border: 1px solid var(--vp-border);
-		padding: 1rem;
-		border-radius: 10px;
-	}
-
-	.vp-kpi small {
-		display: block;
-		color: var(--vp-muted);
-		font-size: 0.75rem;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		margin-bottom: 0.35rem;
-	}
-
-	.vp-kpi strong {
-		font-size: 1.8rem;
-		color: var(--vp-ink);
-	}
-
-	.vp-actions {
-		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: 0.85rem;
-		margin-top: 1rem;
-	}
-
-	.vp-action {
-		display: flex;
-		justify-content: space-between;
-		align-items: center;
-		padding: 0.9rem 1rem;
-		border: 1px solid var(--vp-border);
-		border-radius: 10px;
-		text-decoration: none;
-		color: var(--vp-ink);
-		background: #fff;
-		transition: all 0.18s ease;
-	}
-
-	.vp-action:hover {
-		transform: translateY(-1px);
-		box-shadow: 0 8px 18px rgba(20, 38, 58, 0.12);
-		border-color: #b9c9dc;
-		color: var(--vp-ink);
-	}
-
-	.vp-action p {
-		margin: 0;
-		font-size: 0.84rem;
-		color: var(--vp-muted);
-	}
-
-	.vp-info-grid {
-		display: grid;
-		grid-template-columns: 1.35fr 1fr;
-		gap: 0.9rem;
-		margin-top: 1.2rem;
-		align-items: start;
-	}
-
-	.vp-info {
-		background: #fff;
-		border: 1px solid var(--vp-border);
-		border-radius: 10px;
-		overflow: hidden;
-	}
-
-	.vp-info .nav-tabs {
-		border-bottom: 1px solid var(--vp-border);
-		padding: 0.7rem 0.7rem 0;
-		background: #f7f9fc;
-	}
-
-	.vp-info .nav-link {
-		border: 0;
-		border-radius: 6px 6px 0 0;
-		font-weight: 600;
-		color: #2b4865;
-		padding: 0.65rem 1.1rem;
-	}
-
-	.vp-info .nav-link.active {
-		background: #fff;
-		color: var(--vp-deep);
-		border: 1px solid var(--vp-border);
-		border-bottom-color: #fff;
-	}
-
-	.vp-info .tab-pane {
-		padding: 1rem 1.1rem 1.2rem;
-		color: #3f5165;
-		line-height: 1.6;
-	}
-
-	.vp-faq {
-		background: #fff;
-		border: 1px solid var(--vp-border);
-		border-radius: 10px;
-		padding: 0.8rem;
-	}
-
-	.vp-faq h5 {
-		margin: 0 0 0.65rem;
-		font-size: 0.95rem;
-		color: var(--vp-ink);
-	}
-
-	.vp-faq .accordion-item {
-		border: 1px solid var(--vp-border);
-		border-radius: 8px;
-		overflow: hidden;
-		margin-bottom: 0.6rem;
-	}
-
-	.vp-faq .accordion-button {
-		font-weight: 600;
-	}
-
-	.vp-faq .accordion-button:not(.collapsed) {
-		background: #edf3fb;
-		color: var(--vp-deep);
-	}
-
-	.vp-empty {
-		padding: 1rem;
-		border-radius: 10px;
-		background: #fff8e8;
-		border: 1px solid #edd9ab;
-		color: #6b5627;
-		margin-top: 1rem;
-	}
-
-	@media (max-width: 1100px) {
-		.vp-hero-wrap {
-			grid-template-columns: 1fr;
-		}
-		.vp-hero-left h1 {
-			font-size: 2.25rem;
-		}
-		.vp-doc-stack {
-			position: static;
-			width: 100%;
-			height: 130px;
-			margin-top: 1rem;
-		}
-	}
-
-	@media (max-width: 860px) {
-		.vp-kpis,
-		.vp-actions {
-			grid-template-columns: 1fr;
-		}
-		.vp-topbar {
-			overflow-x: auto;
-		}
-		.vendor-portal-wrapper {
-			padding-top: 38px;
-		}
-		.vendor-sidebar {
-			top: 38px;
-			height: calc(100vh - 38px);
-		}
-		.vp-info-grid {
-			grid-template-columns: 1fr;
-		}
-	}
-</style>
-{% endblock %}
-
 {% block top_strip %}
 {% set enquiries = frappe.db.get_single_value("Vendor Settings", "enquiries") %}
 {% set enquiries_plain = frappe.utils.strip_html(enquiries or "") %}
 {% set enquiries_inline = (enquiries_plain or "") | replace("\n", " ") | replace("  ", " ") | replace("Email:", "<i class='fas fa-envelope'></i> ") | replace("email:", "<i class='fas fa-envelope'></i> ") | replace("E-mail:", "<i class='fas fa-envelope'></i> ") | replace("e-mail:", "<i class='fas fa-envelope'></i> ") | replace("Telephone:", " | <i class='fas fa-phone-alt'></i> ") | replace("telephone:", " | <i class='fas fa-phone-alt'></i> ") | replace("Phone:", " | <i class='fas fa-phone-alt'></i> ") | replace("phone:", " | <i class='fas fa-phone-alt'></i> ") %}
+{% if enquiries %}
 <div class="vp-topbar">
-	{% if enquiries %}
 	<div class="vp-top-contact">{{ enquiries_inline | safe }}</div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block page_header %}
+{% if frappe.session.user != "Guest" %}
+<div class="vendor-dashboard-heading">
+	<div>
+		<div class="vendor-page-kicker">Supplier workspace</div>
+		<h1>Vendor Dashboard</h1>
+		<p>Track invitations, quotation activity, and procurement updates for {{ supplier or "your supplier account" }}.</p>
+	</div>
+	{% if supplier %}
+	<a href="/rfqs" class="btn btn-primary">Review RFQs</a>
 	{% endif %}
 </div>
+{% endif %}
 {% endblock %}
 
 {% block content %}
+{% if registration_pending %}
+<div class="vendor-registration-pending-alert">
+	<strong>Registration submitted.</strong>
+	<span>Your application is pending procurement approval. Reference: {{ registration_pending if registration_pending != "1" else "Pending Review" }}.</span>
+</div>
+{% endif %}
+{% if frappe.session.user == "Guest" %}
+<section class="vendor-access-screen">
+	<div class="vendor-access-brand-panel">
+		<div class="vendor-access-logo-row">
+			<div class="vendor-access-logo">V</div>
+			<div>
+				<strong>Vendor Portal</strong>
+				<span>Procurement Supplier Network</span>
+			</div>
+		</div>
+		<div class="vendor-access-kicker">Supplier registration and RFQ access</div>
+		<h1>Secure vendor onboarding</h1>
+		<p>Register your company, upload onboarding requirements, and receive supplier portal access after procurement approval.</p>
+		<div class="vendor-access-feature-grid">
+			<div><strong>Registration review</strong><span>Applications are approved only when required documents are accepted.</span></div>
+			<div><strong>Protected RFQs</strong><span>Approved suppliers can access assigned requests and submit quotations.</span></div>
+			<div><strong>Traceable approval</strong><span>Supplier records and portal users are created from approved applications.</span></div>
+		</div>
+	</div>
+
+	<div class="vendor-access-login-panel">
+		<h2>Welcome back</h2>
+		<p>Use your authorised supplier account to continue.</p>
+		<form method="post" action="/api/method/login" class="vendor-access-login-form" id="vendor-access-login-form">
+			<input type="hidden" name="cmd" value="login">
+			<label><i class="fas fa-envelope"></i><input type="text" name="usr" placeholder="Email address or username" required></label>
+			<label><i class="fas fa-lock"></i><input type="password" name="pwd" placeholder="Password" required></label>
+			<a href="/forgot" class="vendor-access-forgot">Forgot Password?</a>
+			<button type="submit" class="btn btn-primary">Sign in securely</button>
+		</form>
+		<div class="vendor-access-tags"><span>Role based</span><span>Approved suppliers only</span><span>RFQ portal ready</span></div>
+		<div class="vendor-access-divider"></div>
+		<p class="vendor-access-note">New supplier? Submit a vendor registration for procurement review before portal access is issued.</p>
+		<a href="/vendor_registration" class="btn btn-secondary vendor-access-register">Register as a Vendor</a>
+	</div>
+</section>
+{% else %}
 {% set faqs = frappe.get_all("Vendor FAQs", filters={"published": 1}, fields=["question", "answer"], order_by="creation desc") %}
 {% set instruction_description = frappe.db.get_single_value("Vendor Settings", "instruction_description") %}
 {% set onboarding_requirement = frappe.db.get_single_value("Vendor Settings", "onboarding_requirement") %}
 {% set enquiries = frappe.db.get_single_value("Vendor Settings", "enquiries") %}
 
-<section class="vp-hero-wrap">
-	<div class="vp-hero-left">
-		<div class="vp-hero-tag">Back to: Partnerships / Collaborations</div>
-		<h1>Vendor Information Portal</h1>
-		<p>All vendors interested in conducting business with us can manage registrations, RFQs, and bid submissions from this secure workspace.</p>
+{% if supplier %}
+<section class="vendor-dashboard-hero">
+	<div>
+		<div class="vendor-dashboard-label">Current attention</div>
+		<h2>{{ open_rfq_count }} RFQ{% if open_rfq_count != 1 %}s{% endif %} open for action</h2>
+		<p>{{ draft_quotation_count }} draft quotation{% if draft_quotation_count != 1 %}s{% endif %} and {{ submitted_quotation_count }} submitted quotation{% if submitted_quotation_count != 1 %}s{% endif %} are linked to this supplier profile.</p>
 	</div>
-	<div class="vp-hero-right">
-		<div class="vp-doc-stack" aria-hidden="true">
-			<span></span><span></span><span></span><span></span><span></span>
-		</div>
+	<div class="vendor-dashboard-score">
+		<span>{{ pending_rfq_count }}</span>
+		<label>Pending responses</label>
 	</div>
 </section>
 
-{% if supplier %}
-<div class="vp-kpis">
-	<div class="vp-kpi">
-		<small>Total RFQs</small>
-		<strong>{{ rfq_count }}</strong>
-	</div>
-	<div class="vp-kpi">
-		<small>Pending Actions</small>
-		<strong>{{ pending_rfq_count }}</strong>
-	</div>
-	<div class="vp-kpi">
-		<small>Submitted Quotations</small>
-		<strong>{{ quotation_count }}</strong>
-	</div>
+<section class="vendor-dashboard-kpis" aria-label="Vendor portal summary">
+	<a href="/rfqs" class="vendor-dashboard-kpi">
+		<i class="fas fa-file-alt"></i>
+		<span>{{ rfq_count }}</span>
+		<label>Total RFQs</label>
+	</a>
+	<a href="/rfqs" class="vendor-dashboard-kpi is-open">
+		<i class="fas fa-clock"></i>
+		<span>{{ open_rfq_count }}</span>
+		<label>Open RFQs</label>
+	</a>
+	<a href="/supplier_quotations" class="vendor-dashboard-kpi is-submitted">
+		<i class="fas fa-file-signature"></i>
+		<span>{{ quotation_count }}</span>
+		<label>Quotations</label>
+	</a>
+	<a href="/rfqs" class="vendor-dashboard-kpi is-closed">
+		<i class="fas fa-lock"></i>
+		<span>{{ closed_rfq_count }}</span>
+		<label>Closed RFQs</label>
+	</a>
+</section>
+
+<section class="vendor-dashboard-actions">
+	<a href="/rfqs" class="vendor-dashboard-action">
+		<i class="fas fa-list-check"></i>
+		<div>
+			<strong>Review RFQ work queue</strong>
+			<span>Open invitations, closing dates, and bid submission status.</span>
+		</div>
+	</a>
+	<a href="/supplier_quotations" class="vendor-dashboard-action">
+		<i class="fas fa-receipt"></i>
+		<div>
+			<strong>View supplier quotations</strong>
+			<span>Check drafts, submitted quotations, and bid-opening progress.</span>
+		</div>
+	</a>
+</section>
+
+<div class="vendor-dashboard-grid">
+	<section class="vendor-dashboard-panel">
+		<div class="vendor-dashboard-panel-head">
+			<div>
+				<h3>Active RFQs</h3>
+				<p>Most recent invitations for this supplier profile.</p>
+			</div>
+			<a href="/rfqs">View all</a>
+		</div>
+		{% if recent_rfqs %}
+		<div class="vendor-dashboard-list">
+			{% for rfq in recent_rfqs %}
+			<a href="{{ rfq.detail_url }}" class="vendor-dashboard-row {% if rfq.is_expired %}is-muted{% endif %}">
+				<div>
+					<strong>{{ rfq.display_title or rfq.name }}</strong>
+					<span>{{ rfq.name }}{% if rfq.closing_relative and not rfq.is_expired %} &middot; {{ rfq.closing_relative }}{% endif %}</span>
+				</div>
+				{% if rfq.is_expired %}
+				<em class="vendor-status-chip vendor-status-closed">Closed</em>
+				{% elif rfq.submitted_quotation_name %}
+				<em class="vendor-status-chip vendor-status-submitted">Submitted</em>
+				{% else %}
+				<em class="vendor-status-chip vendor-status-open">Open</em>
+				{% endif %}
+			</a>
+			{% endfor %}
+		</div>
+		{% else %}
+		<div class="vendor-dashboard-empty">No RFQs are assigned to this supplier profile yet.</div>
+		{% endif %}
+	</section>
+
+	<section class="vendor-dashboard-panel">
+		<div class="vendor-dashboard-panel-head">
+			<div>
+				<h3>Recent Quotations</h3>
+				<p>Latest quotation records submitted or saved by your team.</p>
+			</div>
+			<a href="/supplier_quotations">View all</a>
+		</div>
+		{% if recent_quotations %}
+		<div class="vendor-dashboard-list">
+			{% for quotation in recent_quotations %}
+			<a href="/supplier_quotation_detail?name={{ quotation.name }}" class="vendor-dashboard-row">
+				<div>
+					<strong>{{ quotation.name }}</strong>
+					<span>{{ quotation.rfq_reference or quotation.first_item_name or quotation.formatted_date }}</span>
+				</div>
+				<em class="vendor-status-chip {% if quotation.is_submitted %}vendor-status-submitted{% elif quotation.is_draft %}vendor-status-muted{% else %}vendor-status-open{% endif %}">
+					{{ quotation.display_status }}
+				</em>
+			</a>
+			{% endfor %}
+		</div>
+		{% else %}
+		<div class="vendor-dashboard-empty">No supplier quotations have been created yet.</div>
+		{% endif %}
+	</section>
 </div>
 
-<div class="vp-actions">
-	<a href="/rfqs" class="vp-action">
-		<div>
-			<strong>Request for Quotations</strong>
-			<p>Browse open requests and submit bids.</p>
-		</div>
-		<i class="fas fa-arrow-right"></i>
-	</a>
-	<a href="/supplier_quotations" class="vp-action">
-		<div>
-			<strong>Supplier Quotations</strong>
-			<p>Review submitted quotations and status.</p>
-		</div>
-		<i class="fas fa-arrow-right"></i>
-	</a>
-</div>
-
-<div class="vp-info-grid">
-	<section class="vp-info">
-		<ul class="nav nav-tabs" id="instructionTabs" role="tablist">
-			<li class="nav-item" role="presentation">
-				<button class="nav-link active" id="description-tab" data-bs-toggle="tab" data-bs-target="#description" type="button" role="tab" aria-controls="description" aria-selected="true">Description</button>
-			</li>
-			<li class="nav-item" role="presentation">
-				<button class="nav-link" id="onboarding-tab" data-bs-toggle="tab" data-bs-target="#onboarding" type="button" role="tab" aria-controls="onboarding" aria-selected="false">Onboarding Requirement</button>
-			</li>
-			<li class="nav-item" role="presentation">
-				<button class="nav-link" id="enquiries-tab" data-bs-toggle="tab" data-bs-target="#enquiries" type="button" role="tab" aria-controls="enquiries" aria-selected="false">Enquiries</button>
-			</li>
-		</ul>
-		<div class="tab-content" id="instructionTabsContent">
-			<div class="tab-pane fade show active" id="description" role="tabpanel" aria-labelledby="description-tab">
-				{{ instruction_description or "No description has been published yet." }}
+<div class="vendor-dashboard-grid is-support">
+	<section class="vendor-dashboard-panel">
+		<div class="vendor-dashboard-panel-head">
+			<div>
+				<h3>Supplier Guidance</h3>
+				<p>Published instructions from procurement.</p>
 			</div>
-			<div class="tab-pane fade" id="onboarding" role="tabpanel" aria-labelledby="onboarding-tab">
-				{{ onboarding_requirement or "No onboarding requirements are available yet." }}
-			</div>
-			<div class="tab-pane fade" id="enquiries" role="tabpanel" aria-labelledby="enquiries-tab">
-				{{ enquiries or "No enquiry details have been published yet." }}
+		</div>
+		<div class="vendor-dashboard-tabs">
+			<ul class="nav nav-tabs" id="instructionTabs" role="tablist">
+				<li class="nav-item" role="presentation">
+					<button class="nav-link active" id="description-tab" data-bs-toggle="tab" data-bs-target="#description" type="button" role="tab" aria-controls="description" aria-selected="true">Overview</button>
+				</li>
+				<li class="nav-item" role="presentation">
+					<button class="nav-link" id="onboarding-tab" data-bs-toggle="tab" data-bs-target="#onboarding" type="button" role="tab" aria-controls="onboarding" aria-selected="false">Onboarding</button>
+				</li>
+				<li class="nav-item" role="presentation">
+					<button class="nav-link" id="enquiries-tab" data-bs-toggle="tab" data-bs-target="#enquiries" type="button" role="tab" aria-controls="enquiries" aria-selected="false">Enquiries</button>
+				</li>
+			</ul>
+			<div class="tab-content" id="instructionTabsContent">
+				<div class="tab-pane fade show active" id="description" role="tabpanel" aria-labelledby="description-tab">
+					{{ instruction_description or "No supplier instructions have been published yet." }}
+				</div>
+				<div class="tab-pane fade" id="onboarding" role="tabpanel" aria-labelledby="onboarding-tab">
+					{{ onboarding_requirement or "No onboarding requirements are available yet." }}
+				</div>
+				<div class="tab-pane fade" id="enquiries" role="tabpanel" aria-labelledby="enquiries-tab">
+					{{ enquiries or "No enquiry details have been published yet." }}
+				</div>
 			</div>
 		</div>
 	</section>
 
-	<section class="vp-faq">
-		<h5>Frequently Asked Questions</h5>
-		<div class="accordion" id="vendorFaqAccordion">
-			{% if faqs %}
+	<section class="vendor-dashboard-panel">
+		<div class="vendor-dashboard-panel-head">
+			<div>
+				<h3>Frequently Asked Questions</h3>
+				<p>Common vendor portal guidance.</p>
+			</div>
+		</div>
+		{% if faqs %}
+		<div class="accordion vendor-dashboard-faq" id="vendorFaqAccordion">
 			{% for faq in faqs %}
 			<div class="accordion-item">
 				<h2 class="accordion-header" id="heading{{ loop.index }}">
@@ -465,18 +245,56 @@
 				</div>
 			</div>
 			{% endfor %}
-			{% else %}
-			<div class="vp-empty" style="margin-top: 0;">
-				No published FAQs yet. Add entries in <code>Vendor FAQs</code> and mark them as published.
-			</div>
-			{% endif %}
 		</div>
+		{% else %}
+		<div class="vendor-dashboard-empty">No published FAQs yet.</div>
+		{% endif %}
 	</section>
 </div>
 {% else %}
-<div class="vp-empty">
-	<strong>No supplier profile is linked to this account.</strong><br>
-	Contact your procurement administrator to map this user to a supplier.
+<div class="vendor-dashboard-empty is-warning">
+	<strong>No supplier profile is linked to this account.</strong>
+	<span>Contact your procurement administrator to map this user to a supplier.</span>
 </div>
 {% endif %}
+{% endif %}
+{% endblock %}
+
+{% block page_script %}
+<script>
+(function () {
+	const form = document.getElementById("vendor-access-login-form");
+	if (!form) return;
+
+	form.addEventListener("submit", async function (event) {
+		event.preventDefault();
+		const button = form.querySelector("button[type='submit']");
+		button.disabled = true;
+		try {
+			const formData = new FormData(form);
+			const response = await fetch("/api/method/login", {
+				method: "POST",
+				headers: {
+					"Accept": "application/json",
+					"X-Frappe-CSRF-Token": (window.frappe && frappe.csrf_token) || "",
+				},
+				body: formData,
+			});
+			const result = await response.json();
+			if (response.ok && !result.exc && (result.message === "Logged In" || result.home_page)) {
+				window.location.href = "/vendor_portal";
+				return;
+			}
+			throw new Error(result.message || "Login failed");
+		} catch (error) {
+			if (window.frappe && frappe.msgprint) {
+				frappe.msgprint(error.message || "Login failed");
+			} else {
+				alert(error.message || "Login failed");
+			}
+			button.disabled = false;
+		}
+	});
+}());
+</script>
 {% endblock %}

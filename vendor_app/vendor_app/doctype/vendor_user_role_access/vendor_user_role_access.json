@@ -14,7 +14,8 @@
   "bid_opening_committee",
   "bid_unsealer",
   "user_switcher",
-  "requisition_approver"
+  "requisition_approver",
+  "registration_approver"
  ],
  "fields": [
   {
@@ -74,6 +75,12 @@
    "fieldname": "requisition_approver",
    "fieldtype": "Check",
    "label": "Requisition Approver"
+  },
+  {
+   "default": "0",
+   "fieldname": "registration_approver",
+   "fieldtype": "Check",
+   "label": "Registration Approver"
   }
  ],
  "istable": 1,

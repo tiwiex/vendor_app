@@ -1,0 +1,123 @@
+{% extends "templates/pages/base.html" %}
+
+{% block title %}Vendor Registration{% endblock %}
+
+{% block page_header %}
+<div class="vendor-registration-heading">
+	<div>
+		<div class="vendor-page-kicker">Supplier onboarding</div>
+		<h1>Vendor Registration</h1>
+		<p>Submit your company profile and required onboarding documents for procurement review.</p>
+	</div>
+	<a href="/vendor_portal" class="btn btn-secondary">Back to Portal</a>
+</div>
+{% endblock %}
+
+{% block content %}
+<div class="vendor-registration-layout">
+	<section class="vendor-registration-card">
+		<div class="vendor-registration-card-head">
+			<h2>Company Application</h2>
+			<p>Applications are reviewed by procurement before supplier portal access is issued.</p>
+		</div>
+		<form id="vendor-registration-form" class="vendor-registration-form">
+			<div class="vendor-registration-grid">
+				<label>Company Name<input name="company_name" required></label>
+				<label>Supplier Type<select name="supplier_type"><option>Company</option><option>Individual</option></select></label>
+				<label>Primary Contact<input name="primary_contact_name" required></label>
+				<label>Email<input type="email" name="email" required></label>
+				<label>Phone<input name="phone" required></label>
+				<label>Designation<input name="designation"></label>
+				<label>Country<input name="country"></label>
+				<label>Tax ID / VAT Number<input name="tax_id"></label>
+				<label>Website<input name="website"></label>
+				<label>Business Category<input name="business_category"></label>
+				<label class="is-wide">Goods / Services Offered<textarea name="goods_services" required rows="3"></textarea></label>
+				<label class="is-wide">Address<textarea name="address_line_1" required rows="3"></textarea></label>
+				<label>City<input name="city"></label>
+				<label>State / Region<input name="state"></label>
+				<label>Postal Code<input name="postal_code"></label>
+				<label>Years in Business<input type="number" min="0" name="years_in_business"></label>
+				<label>Employee Count<input type="number" min="0" name="employee_count"></label>
+				<label>Bank Name<input name="bank_name"></label>
+				<label>Bank Account Name<input name="bank_account_name"></label>
+				<label>Bank Account Number<input name="bank_account_no"></label>
+			</div>
+
+			<div class="vendor-registration-requirements">
+				<h3>Required Documents</h3>
+				<p>Upload PDF, PNG, or JPG files. Each file must be 5 MB or smaller.</p>
+				{% for item in requirements %}
+				<label class="vendor-registration-upload">
+					<span>{{ item.label }}{% if item.required %}<em>Required</em>{% endif %}</span>
+					<input type="file" data-requirement-key="{{ item.key }}" accept=".pdf,.png,.jpg,.jpeg" {% if item.required %}required{% endif %}>
+				</label>
+				{% endfor %}
+			</div>
+
+			<div class="vendor-registration-actions">
+				<button type="submit" class="btn btn-primary">Submit Registration</button>
+				<div id="vendor-registration-message" class="vendor-registration-message" role="status"></div>
+			</div>
+		</form>
+	</section>
+
+	<aside class="vendor-registration-side">
+		<h2>Approval Process</h2>
+		<ol>
+			<li><strong>Submit application</strong><span>Provide company details and onboarding documents.</span></li>
+			<li><strong>Procurement review</strong><span>Each requirement is accepted, rejected, or waived by the review team.</span></li>
+			<li><strong>Portal access</strong><span>Approved vendors are created as Suppliers and linked to a portal user.</span></li>
+		</ol>
+	</aside>
+</div>
+{% endblock %}
+
+{% block page_script %}
+<script>
+(function () {
+	const form = document.getElementById("vendor-registration-form");
+	const message = document.getElementById("vendor-registration-message");
+	if (!form) return;
+
+	function readFile(input) {
+		return new Promise((resolve, reject) => {
+			const file = input.files && input.files[0];
+			if (!file) return resolve(null);
+			const reader = new FileReader();
+			reader.onload = () => resolve({ requirement_key: input.dataset.requirementKey, file_name: file.name, content: reader.result });
+			reader.onerror = reject;
+			reader.readAsDataURL(file);
+		});
+	}
+
+	form.addEventListener("submit", async function (event) {
+		event.preventDefault();
+		message.className = "vendor-registration-message";
+		message.textContent = "Submitting registration...";
+		const submitButton = form.querySelector("button[type='submit']");
+		submitButton.disabled = true;
+
+		try {
+			const formData = new FormData(form);
+			const payload = Object.fromEntries(formData.entries());
+			payload.files = (await Promise.all(Array.from(form.querySelectorAll("input[type='file']")).map(readFile))).filter(Boolean);
+			const response = await fetch("/api/method/vendor_app.api.registration.submit_vendor_registration", {
+				method: "POST",
+				headers: { "Content-Type": "application/json", "X-Frappe-CSRF-Token": (window.frappe && frappe.csrf_token) || "" },
+				body: JSON.stringify({ data: payload }),
+			});
+			const result = await response.json();
+			if (!response.ok || result.exc) throw new Error((result._server_messages && JSON.parse(JSON.parse(result._server_messages)[0]).message) || result.message || "Submission failed");
+			const registration = result.message && result.message.registration;
+			window.location.href = "/vendor_portal?registration_pending=" + encodeURIComponent(registration || "1");
+		} catch (error) {
+			message.classList.add("is-error");
+			message.textContent = error.message || "Could not submit registration.";
+		} finally {
+			submitButton.disabled = false;
+		}
+	});
+}());
+</script>
+{% endblock %}

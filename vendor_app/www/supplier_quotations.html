@@ -1,55 +1,86 @@
 {% extends "templates/pages/base.html" %}
 
-{% block title %}Supplier Quotation{% endblock %}
+{% block title %}Supplier Quotations{% endblock %}
 
 {% block page_header %}
-<h1>Supplier Quotation</h1>
+<div class="vendor-quotation-page-heading">
+	<div>
+		<div class="vendor-page-kicker">Supplier workspace</div>
+		<h1>Supplier Quotations</h1>
+		<p>Review saved drafts, submitted quotations, and bid-opening progress.</p>
+	</div>
+	<div class="vendor-quotation-summary" aria-label="Supplier quotation summary">
+		<div>
+			<span>{{ quotation_draft_count or 0 }}</span>
+			<label>Draft</label>
+		</div>
+		<div>
+			<span>{{ quotation_submitted_count or 0 }}</span>
+			<label>Submitted</label>
+		</div>
+		<div>
+			<span>{{ quotation_opening_count or 0 }}</span>
+			<label>In Opening</label>
+		</div>
+	</div>
+</div>
 {% endblock %}
 
 {% block content %}
 {% if supplier_quotations %}
-<ul class="web-list">
+<ul class="list-unstyled vendor-quotation-list">
 	{% for quotation in supplier_quotations %}
-	<li class="web-list-item">
-		<div>
-			<span class="indicator gray">
-				{{ quotation.name }}{% if quotation.rfq_reference %} / {{ quotation.rfq_reference }}{% endif %}
-			</span>
-			<div style="margin-top: 0.5rem; color: var(--text-secondary); font-size: 0.9rem;">
-				{{ quotation.formatted_date }}
-			</div>
-		</div>
-		<div style="text-align: right;">
-			{% if quotation.display_status == "Draft" %}
-			<span class="badge bg-secondary">Draft</span>
-			{% elif quotation.display_status == "Sealed" %}
-			<span class="badge bg-success">Sealed</span>
-			{% elif quotation.display_status == "Technical Opened" %}
-			<span class="badge bg-info">Technical Opened</span>
-			{% elif quotation.display_status == "Commercial Opened" %}
-			<span class="badge bg-warning">Commercial Opened</span>
-			{% elif quotation.is_submitted %}
-			<span class="badge bg-primary">Submitted</span>
-			{% else %}
-			<span class="badge bg-secondary">{{ quotation.display_status }}</span>
+	<li class="vendor-quotation-list-item {% if quotation.is_submitted %}is-submitted{% elif quotation.is_draft %}is-draft{% endif %}">
+		<div class="vendor-quotation-reference-col">
+			<a href="/supplier_quotation_detail?name={{ quotation.name }}" class="vendor-quotation-code">{{ quotation.name }}</a>
+			{% if quotation.rfq_reference %}
+			<a href="/rfq_detail?name={{ quotation.rfq_reference }}" class="vendor-quotation-rfq">RFQ {{ quotation.rfq_reference }}</a>
 			{% endif %}
-			<div style="margin-top: 0.5rem;">
-				{% if quotation.first_item_name %}
-				<span style="color: var(--text-secondary); font-size: 0.9rem;">{{ quotation.first_item_name }}</span>
-				{% endif %}
-				<div style="margin-top: 0.25rem; font-weight: 600;">{{ quotation.formatted_amount }}</div>
+			<div class="vendor-quotation-date">Created {{ quotation.formatted_date }}</div>
+		</div>
+
+		<div class="vendor-quotation-detail-col">
+			<a href="/supplier_quotation_detail?name={{ quotation.name }}" class="vendor-quotation-title">
+				{{ quotation.first_item_name or quotation.rfq_reference or quotation.name }}
+			</a>
+			{% if quotation.company %}
+			<div class="vendor-quotation-company">{{ quotation.company }}</div>
+			{% endif %}
+		</div>
+
+		<div class="vendor-quotation-amount-col">
+			<div class="vendor-quotation-amount">{{ quotation.formatted_amount }}</div>
+			{% if quotation.currency %}
+			<div class="vendor-quotation-currency">{{ quotation.currency }}</div>
+			{% endif %}
+		</div>
+
+		<div class="vendor-quotation-status-col">
+			{% if quotation.display_status == "Draft" %}
+			<span class="vendor-status-chip vendor-status-muted">Draft</span>
+			{% elif quotation.display_status == "Sealed" %}
+			<span class="vendor-status-chip vendor-status-submitted">Sealed</span>
+			{% elif quotation.display_status == "Technical Opened" %}
+			<span class="vendor-status-chip vendor-status-open">Technical Opened</span>
+			{% elif quotation.display_status == "Commercial Opened" %}
+			<span class="vendor-status-chip vendor-status-open">Commercial Opened</span>
+			{% elif quotation.is_submitted %}
+			<span class="vendor-status-chip vendor-status-submitted">Submitted</span>
+			{% else %}
+			<span class="vendor-status-chip vendor-status-muted">{{ quotation.display_status }}</span>
+			{% endif %}
+			<div class="vendor-quotation-actions">
+				<a href="/supplier_quotation_detail?name={{ quotation.name }}" class="btn btn-sm btn-secondary">View Details</a>
 			</div>
 		</div>
-		<a href="/supplier_quotation_detail?name={{ quotation.name }}" style="position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 1;"></a>
 	</li>
 	{% endfor %}
 </ul>
 {% else %}
-<div class="empty-state">
+<div class="empty-state vendor-empty-panel">
 	<h4>No Supplier Quotations Found</h4>
-	<p>You haven't submitted any supplier quotations yet.</p>
+	<p>You have not saved or submitted any supplier quotations yet.</p>
+	<a href="/rfqs" class="btn btn-primary">Review RFQs</a>
 </div>
 {% endif %}
 {% endblock %}
-
-

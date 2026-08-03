@@ -21,6 +21,13 @@ def get_context(context):
 	# Get all supplier quotations for this supplier
 	supplier_quotations = get_supplier_quotations_for_supplier(supplier)
 	context.supplier_quotations = supplier_quotations
+	context.quotation_total_count = len(supplier_quotations)
+	context.quotation_draft_count = len([q for q in supplier_quotations if q.get("is_draft")])
+	context.quotation_submitted_count = len([q for q in supplier_quotations if q.get("is_submitted")])
+	context.quotation_opening_count = len([
+		q for q in supplier_quotations
+		if q.get("display_status") in ("Sealed", "Technical Opened", "Commercial Opened", "Open")
+	])
 	
 	context.title = _("Supplier Quotation")
 
