@@ -26,3 +26,4 @@ vendor_app.patches.ensure_committee_access_roles
 vendor_app.patches.seed_vendor_faqs
 vendor_app.patches.setup_vendor_registration_workflow
 vendor_app.patches.add_rfq_item_source_requisition_field
+vendor_app.patches.add_technical_evaluation_fields

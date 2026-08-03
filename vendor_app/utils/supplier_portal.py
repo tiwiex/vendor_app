@@ -104,6 +104,8 @@ def get_duplicate_supplier_portal_users():
 
 def validate_unique_rfq_supplier_emails(doc, method=None):
 	"""Prevent one RFQ invitation email from representing multiple suppliers."""
+	validate_rfq_technical_evaluation_threshold(doc)
+
 	email_to_suppliers = {}
 	for row in doc.get("suppliers") or []:
 		email = (row.email_id or "").strip().lower()
@@ -119,3 +121,15 @@ def validate_unique_rfq_supplier_emails(doc, method=None):
 				"; ".join(messages)
 			)
 		)
+
+
+def validate_rfq_technical_evaluation_threshold(doc):
+	if not hasattr(doc, "technical_evaluation_threshold"):
+		return
+	threshold = doc.technical_evaluation_threshold
+	if threshold in (None, ""):
+		doc.technical_evaluation_threshold = 60
+		return
+	threshold = float(threshold)
+	if threshold <= 0 or threshold > 100:
+		frappe.throw(_("Technical Evaluation Threshold must be greater than 0 and not more than 100."))

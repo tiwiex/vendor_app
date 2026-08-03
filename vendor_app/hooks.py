@@ -37,22 +37,22 @@ fixtures = [
 	{
 		"dt": "Custom Field",
 		"filters": [
-			["dt", "=", "Supplier Quotation"],
-			["fieldname", "in", ["vendor_portal_docs_section", "technical_bid_docs", "commercial_bid_docs"]],
-		],
-	},
-	{
-		"dt": "Custom Field",
-		"filters": [
-			["dt", "=", "Request for Quotation"],
-			["fieldname", "=", "currency"]
-		],
-	},
-	{
-		"dt": "Custom Field",
-		"filters": [
-			["dt", "=", "Request for Quotation Item"],
-			["fieldname", "=", "source_requisition_items"]
+			["name", "in", [
+				"Supplier Quotation-vendor_portal_docs_section",
+				"Supplier Quotation-technical_bid_docs",
+				"Supplier Quotation-commercial_bid_docs",
+				"Request for Quotation-currency",
+				"Request for Quotation-technical_evaluation_section",
+				"Request for Quotation-technical_evaluation_threshold",
+				"Request for Quotation-technical_approval_committee",
+				"Request for Quotation-technical_evaluation_column_break",
+				"Request for Quotation-technical_evaluation_status",
+				"Request for Quotation-technical_evaluation_approved_by",
+				"Request for Quotation-technical_evaluation_approved_on",
+				"Request for Quotation-technical_evaluation_remarks",
+				"Committee-is_technical_bid_approval_committee",
+				"Request for Quotation Item-source_requisition_items",
+			]]
 		],
 	},
 	{
@@ -227,6 +227,7 @@ doc_events = {
 override_whitelisted_methods = {
 	"erpnext.stock.doctype.material_request.material_request.make_request_for_quotation": "vendor_app.api.sourcing.make_request_for_quotation",
 	"erpnext.buying.doctype.request_for_quotation.request_for_quotation.get_item_from_material_requests_based_on_supplier": "vendor_app.api.sourcing.get_item_from_material_requests_based_on_supplier",
+	"rfq_opening_process.rfq_opening_process.doctype.request_for_quotation.request_for_quotation.open_supplier_quotations": "vendor_app.api.rfq_opening.open_supplier_quotations",
 }
 #
 # each overriding function accepts a `data` argument;
