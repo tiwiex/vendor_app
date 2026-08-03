@@ -49,6 +49,14 @@ DEFAULT_CONSOLE_PERMISSIONS = [
 		"allow_create": 1,
 	},
 	{
+		"view_key": "vendor-registrations",
+		"label": "Vendor Registrations",
+		"allowed_roles": "Vendor C&P Officer, Vendor Registration Approver, Purchase Manager, System Manager",
+		"edit_roles": "Vendor C&P Officer, Vendor Registration Approver, Purchase Manager, System Manager",
+		"manage_roles": "Vendor Registration Approver, Purchase Manager, System Manager",
+		"allow_manage": 1,
+	},
+	{
 		"view_key": "suppliers",
 		"label": "Suppliers",
 		"allowed_roles": "Vendor C&P Officer, Vendor Evaluator, Vendor Registration Approver, Purchase Manager, System Manager",

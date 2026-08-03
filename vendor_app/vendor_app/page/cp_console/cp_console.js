@@ -58,6 +58,7 @@ class CPConsole {
 			{ key: "rfqs", group: "Procurement", label: __("RFQs"), route: ["List", "Request for Quotation"] },
 			{ key: "supplier-quotations", group: "Procurement", label: __("Supplier Quotations"), route: ["List", "Supplier Quotation"] },
 			{ key: "purchase-orders", group: "Procurement", label: __("Purchase Orders"), route: ["List", "Purchase Order"] },
+			{ key: "vendor-registrations", group: "Vendors", label: __("Vendor Registrations"), route: ["List", "Vendor Registration"] },
 			{ key: "suppliers", group: "Vendors", label: __("Suppliers"), route: ["List", "Supplier"] },
 			{ key: "committee", group: "Bid Opening", label: __("Committees"), route: ["List", "Committee"] },
 			{ key: "todos", group: "Bid Opening", label: __("Opening Tasks"), route: ["List", "ToDo"] },
@@ -189,6 +190,7 @@ class CPConsole {
 			rfqs: (this.data.recent_rfqs || []).length,
 			"supplier-quotations": (this.data.recent_supplier_quotations || []).length,
 			"purchase-orders": summary.purchase_orders || (this.data.recent_purchase_orders || []).length,
+			"vendor-registrations": summary.pending_vendor_registrations || (this.data.recent_vendor_registrations || []).filter((row) => row.status === "Pending Review").length,
 			suppliers: summary.suppliers || (this.data.recent_suppliers || []).length,
 			committee: (this.data.committees || []).length,
 			todos: (this.data.my_opening_tasks || []).length,
@@ -254,6 +256,9 @@ class CPConsole {
 		this.wrapper.on("click", ".cp-console-open-bid", (event) => this.handle_open_bid_action(event));
 		this.wrapper.on("click", "[data-requisition-approve]", (event) => this.approve_requisition($(event.currentTarget).data("requisition-approve")));
 		this.wrapper.on("click", "[data-requisition-return]", (event) => this.return_requisition($(event.currentTarget).data("requisition-return")));
+		this.wrapper.on("click", "[data-vendor-registration-accept]", (event) => this.accept_vendor_registration_requirements($(event.currentTarget).data("vendor-registration-accept")));
+		this.wrapper.on("click", "[data-vendor-registration-approve]", (event) => this.approve_vendor_registration($(event.currentTarget).data("vendor-registration-approve")));
+		this.wrapper.on("click", "[data-vendor-registration-reject]", (event) => this.reject_vendor_registration($(event.currentTarget).data("vendor-registration-reject")));
 		this.wrapper.on("input", ".cp-console-search", frappe.utils.debounce((event) => {
 			this.searchText = ($(event.currentTarget).val() || "").toLowerCase();
 			if (this.currentView === "suppliers") {
@@ -315,6 +320,7 @@ class CPConsole {
 			"RFQ Opening Settings",
 			"Vendor Settings",
 			"Vendor Requirement",
+			"Vendor Registration",
 		];
 
 		if (supplierDoctypes.includes(doctype)) {
@@ -387,7 +393,7 @@ class CPConsole {
 			return;
 		}
 
-		const activeViews = ["dashboard", "rfqs", "supplier-quotations", "purchase-orders", "committee", "todos", "settings"];
+		const activeViews = ["dashboard", "rfqs", "supplier-quotations", "purchase-orders", "vendor-registrations", "committee", "todos", "settings"];
 		if (activeViews.includes(this.currentView)) {
 			this.refresh({ silent: true });
 		}
@@ -558,6 +564,7 @@ class CPConsole {
 		if (view.key === "rfqs") return this.render_table(this.get_filtered(this.data.recent_rfqs || []), this.rfq_columns());
 		if (view.key === "supplier-quotations") return this.render_table(this.get_filtered(this.data.recent_supplier_quotations || []), this.sq_columns());
 		if (view.key === "purchase-orders") return this.render_table(this.get_filtered(this.data.recent_purchase_orders || []), this.purchase_order_columns());
+		if (view.key === "vendor-registrations") return this.render_table(this.get_filtered(this.data.recent_vendor_registrations || []), this.vendor_registration_columns());
 		if (view.key === "suppliers") return this.render_suppliers_view();
 		if (view.key === "documents") return this.render_documentation_hub();
 		if (view.key === "requirements") return this.load_requirements();
@@ -574,6 +581,7 @@ class CPConsole {
 			rfqs: __("Recent Request for Quotation records and bid-opening state."),
 			"supplier-quotations": __("Recent supplier responses and sealed/opened status."),
 			"purchase-orders": __("Recent Purchase Orders, fulfilment status, and downstream procurement consolidation."),
+			"vendor-registrations": __("Vendor onboarding requests, requirement review, and approval actions."),
 			suppliers: __("Recently updated supplier records."),
 			committee: __("Create and maintain bid-opening committees and member counts."),
 			todos: __("Your assigned bid-opening actions."),
@@ -598,6 +606,7 @@ class CPConsole {
 			["technical-opened", __("Technical Opened"), summary.technical_opened_quotations || 0, __("Commercial values remain sealed")],
 			["commercial-opened", __("Commercial Opened"), summary.commercial_opened_quotations || 0, __("Ready for comparison and evaluation")],
 			["open-purchase-orders", __("Open POs"), summary.open_purchase_orders || 0, __("Submitted purchase orders not fully closed")],
+			["pending-vendor-registrations", __("Vendor Registrations"), summary.pending_vendor_registrations || 0, __("Onboarding requests awaiting review")],
 			["suppliers", __("Suppliers"), summary.suppliers || 0, __("Supplier master records")],
 		];
 		this.set_content(`
@@ -973,6 +982,34 @@ class CPConsole {
 			{ label: __("Billed"), render: (row) => `${this.escape(this.format_percent(row.per_billed))}` },
 			{ label: __("Total"), render: (row) => this.money(row.grand_total, row.currency) },
 		];
+	}
+
+	vendor_registration_columns() {
+		return [
+			{ label: __("Registration"), render: (row) => `<button class="btn btn-xs btn-default" data-modal="vendor-registration" data-name="${this.escape(row.name)}">${this.escape(row.name)}</button>` },
+			{ label: __("Company"), render: (row) => this.escape(row.company_name || row.supplier || "-") },
+			{ label: __("Contact"), render: (row) => this.escape(row.primary_contact_name || row.email || "-") },
+			{ label: __("Status"), render: (row) => this.status_pill(row.status || __("Draft"), row.status_color || "gray") },
+			{ label: __("Requirements"), render: (row) => this.escape(__("{0}/{1} accepted, {2} open", [row.accepted_count || 0, row.required_count || 0, row.pending_required_count || 0])) },
+			{ label: __("Updated"), render: (row) => this.relative_time(row.modified) },
+			{ label: __("Action"), render: (row) => this.render_vendor_registration_actions(row) },
+		];
+	}
+
+	render_vendor_registration_actions(row) {
+		const buttons = [
+			`<button class="btn btn-xs btn-default" data-modal="vendor-registration" data-name="${this.escape(row.name)}">${__("Review")}</button>`,
+		];
+		if (this.data && this.data.can_approve_vendor_registration && row.status === "Pending Review") {
+			if ((row.attached_count || 0) > 0 && (row.pending_required_count || 0) > 0) {
+				buttons.push(`<button class="btn btn-xs btn-default" data-vendor-registration-accept="${this.escape(row.name)}">${__("Accept Attached")}</button>`);
+			}
+			if ((row.pending_required_count || 0) === 0) {
+				buttons.push(`<button class="btn btn-xs btn-primary" data-vendor-registration-approve="${this.escape(row.name)}">${__("Approve")}</button>`);
+			}
+			buttons.push(`<button class="btn btn-xs btn-danger" data-vendor-registration-reject="${this.escape(row.name)}">${__("Reject")}</button>`);
+		}
+		return `<div class="cp-console-row-actions">${buttons.join(" ")}</div>`;
 	}
 
 	supplier_columns() {
@@ -1369,6 +1406,75 @@ class CPConsole {
 		dialog.show();
 	}
 
+	accept_vendor_registration_requirements(name, sourceDialog) {
+		if (!name) return;
+		frappe.confirm(
+			__("Accept all attached open requirements for {0}?", [name]),
+			() => {
+				frappe.call({
+					method: "vendor_app.api.console.accept_vendor_registration_requirements",
+					args: { name },
+					freeze: true,
+					freeze_message: __("Accepting requirements..."),
+					callback: (r) => {
+						frappe.show_alert({ message: (r.message || {}).message || __("Attached requirements accepted."), indicator: "green" });
+						this.refresh({ silent: true });
+						if (sourceDialog) {
+							sourceDialog.hide();
+							this.open_vendor_registration_modal(name);
+						}
+					},
+				});
+			}
+		);
+	}
+
+	approve_vendor_registration(name, sourceDialog) {
+		if (!name) return;
+		frappe.confirm(
+			__("Approve vendor registration {0}? This will create or update the Supplier and portal user.", [name]),
+			() => {
+				frappe.call({
+					method: "vendor_app.api.console.approve_vendor_registration",
+					args: { name },
+					freeze: true,
+					freeze_message: __("Approving registration..."),
+					callback: (r) => {
+						frappe.msgprint({ message: (r.message || {}).message || __("Vendor registration approved."), indicator: "green" });
+						this.refresh({ silent: true });
+						if (sourceDialog) sourceDialog.hide();
+					},
+				});
+			}
+		);
+	}
+
+	reject_vendor_registration(name, sourceDialog) {
+		if (!name) return;
+		const dialog = new frappe.ui.Dialog({
+			title: __("Reject Vendor Registration"),
+			fields: [
+				{ fieldtype: "Small Text", fieldname: "reason", label: __("Reason"), reqd: 1 },
+			],
+			primary_action_label: __("Reject"),
+			primary_action: (values) => {
+				frappe.call({
+					method: "vendor_app.api.console.reject_vendor_registration",
+					args: { name, reason: values.reason },
+					freeze: true,
+					freeze_message: __("Rejecting registration..."),
+					callback: (r) => {
+						dialog.hide();
+						if (sourceDialog) sourceDialog.hide();
+						frappe.msgprint({ message: (r.message || {}).message || __("Vendor registration rejected."), indicator: "orange" });
+						this.refresh({ silent: true });
+					},
+				});
+			},
+		});
+		dialog.show();
+	}
+
 	open_new_requisition() {
 		if (!(this.data && this.data.can_create_requisition)) {
 			frappe.msgprint({ message: __("You do not have permission to create Material Request records."), indicator: "red" });
@@ -1466,6 +1572,7 @@ class CPConsole {
 			"technical-opened": { title: __("Technical Opened Quotations"), rows: (this.data.recent_supplier_quotations || []).filter((row) => row.submission_status === "Technical Opened"), columns: this.sq_columns(), route: "List/Supplier Quotation" },
 			"commercial-opened": { title: __("Commercial Opened Quotations"), rows: (this.data.recent_supplier_quotations || []).filter((row) => row.submission_status === "Open"), columns: this.sq_columns(), route: "List/Supplier Quotation" },
 			"open-purchase-orders": { title: __("Open Purchase Orders"), rows: (this.data.recent_purchase_orders || []).filter((row) => row.docstatus === 1 && !["Completed", "Closed", "Cancelled"].includes(row.status)), columns: this.purchase_order_columns(), route: "List/Purchase Order" },
+			"pending-vendor-registrations": { title: __("Vendor Registrations Awaiting Review"), rows: (this.data.recent_vendor_registrations || []).filter((row) => row.status === "Pending Review"), columns: this.vendor_registration_columns(), route: "List/Vendor Registration" },
 			suppliers: { title: __("Recent Suppliers"), rows: this.data.recent_suppliers || [], columns: this.supplier_columns(), route: "List/Supplier" },
 			"pending-requisition-approvals": { title: __("Requisitions Awaiting Approval"), rows: (this.data.recent_requisitions || []).filter((row) => row.approval_state === "Pending Approval"), columns: this.requisition_columns(), route: "List/Material Request" },
 		}[key];
@@ -1487,6 +1594,7 @@ class CPConsole {
 		if (type === "rfq-quotations") return this.open_rfq_quotations_modal(name);
 		if (type === "rfq-tasks") return this.open_rfq_tasks_modal(name);
 		if (type === "supplier") return this.open_supplier_modal(name);
+		if (type === "vendor-registration") return this.open_vendor_registration_modal(name);
 	}
 
 	open_requisition_items_modal(name) {
@@ -1874,6 +1982,76 @@ class CPConsole {
 		this.bind_dialog_events(dialog);
 	}
 
+	open_vendor_registration_modal(name) {
+		if (!name) return;
+		const dialog = new frappe.ui.Dialog({
+			title: __("Vendor Registration: {0}", [name]),
+			size: "extra-large",
+			fields: [{ fieldtype: "HTML", fieldname: "body" }],
+		});
+		dialog.fields_dict.body.$wrapper.html(`<div class="cp-console-loading">${__("Loading registration...")}</div>`);
+		dialog.show();
+		this.bind_dialog_events(dialog);
+		frappe.call({
+			method: "vendor_app.api.console.get_vendor_registration_detail",
+			args: { name },
+			callback: (r) => {
+				dialog.fields_dict.body.$wrapper.html(this.render_vendor_registration_detail(r.message || { name }));
+				this.bind_dialog_events(dialog);
+			},
+		});
+	}
+
+	render_vendor_registration_detail(row) {
+		const requirements = row.requirements || [];
+		const requirementRows = requirements.map((item) => ({
+			requirement: item.requirement,
+			required: item.is_required ? __("Required") : __("Optional"),
+			status: item.review_status || __("Pending"),
+			attachment: item.attachment,
+		}));
+		const canReview = row.can_approve && row.status === "Pending Review";
+		return `
+			${this.render_key_values([
+				[__("Registration"), row.name],
+				[__("Company"), row.company_name],
+				[__("Supplier Type"), row.supplier_type],
+				[__("Primary Contact"), row.primary_contact_name],
+				[__("Email"), row.email],
+				[__("Phone"), row.phone],
+				[__("Goods / Services"), row.goods_services],
+				[__("Address"), [row.address_line_1, row.city, row.state, row.country].filter(Boolean).join(", ")],
+				[__("Status"), row.status],
+				[__("Supplier"), row.supplier],
+				[__("Portal User"), row.portal_user],
+				[__("Reviewed By"), row.reviewed_by],
+			])}
+			${this.render_modal_table(requirementRows, [
+				{ label: __("Requirement"), key: "requirement" },
+				{ label: __("Required"), key: "required" },
+				{ label: __("Review"), render: (item) => this.status_pill(item.status, this.vendor_registration_requirement_color(item.status)) },
+				{ label: __("Attachment"), render: (item) => item.attachment ? `<a href="${this.escape(item.attachment)}" target="_blank" rel="noopener">${__("Open File")}</a>` : this.status_pill(__("Missing"), "red") },
+			])}
+			<div class="cp-console-modal-actions cp-console-modal-actions-left">
+				<button class="btn btn-default" data-form-modal="Vendor Registration" data-name="${this.escape(row.name || "")}">${__("Open Registration")}</button>
+				${row.supplier ? `<button class="btn btn-default" data-form-modal="Supplier" data-name="${this.escape(row.supplier)}">${__("Open Supplier")}</button>` : ""}
+				${row.portal_user ? `<button class="btn btn-default" data-form-modal="User" data-name="${this.escape(row.portal_user)}">${__("Open User")}</button>` : ""}
+				${canReview ? `<button class="btn btn-default" data-vendor-registration-accept="${this.escape(row.name)}">${__("Accept Attached")}</button>` : ""}
+				${canReview ? `<button class="btn btn-primary" data-vendor-registration-approve="${this.escape(row.name)}">${__("Approve")}</button>` : ""}
+				${canReview ? `<button class="btn btn-danger" data-vendor-registration-reject="${this.escape(row.name)}">${__("Reject")}</button>` : ""}
+			</div>
+		`;
+	}
+
+	vendor_registration_requirement_color(status) {
+		return {
+			Accepted: "green",
+			Waived: "blue",
+			Rejected: "red",
+			Pending: "orange",
+		}[status] || "gray";
+	}
+
 	bind_dialog_events(dialog) {
 		dialog.$wrapper.off("click.cp-console");
 		dialog.$wrapper.on("click.cp-console", "[data-route]", (event) => {
@@ -1894,6 +2072,9 @@ class CPConsole {
 		dialog.$wrapper.on("click.cp-console", "[data-supplier-portal-setup]", (event) => this.open_supplier_portal_setup_dialog($(event.currentTarget).data("supplier-portal-setup"), dialog));
 		dialog.$wrapper.on("click.cp-console", "[data-generate-rfq]", (event) => this.generate_rfq_from_requisition($(event.currentTarget).data("generate-rfq"), dialog));
 		dialog.$wrapper.on("click.cp-console", ".cp-console-open-bid", (event) => this.handle_open_bid_action(event, dialog));
+		dialog.$wrapper.on("click.cp-console", "[data-vendor-registration-accept]", (event) => this.accept_vendor_registration_requirements($(event.currentTarget).data("vendor-registration-accept"), dialog));
+		dialog.$wrapper.on("click.cp-console", "[data-vendor-registration-approve]", (event) => this.approve_vendor_registration($(event.currentTarget).data("vendor-registration-approve"), dialog));
+		dialog.$wrapper.on("click.cp-console", "[data-vendor-registration-reject]", (event) => this.reject_vendor_registration($(event.currentTarget).data("vendor-registration-reject"), dialog));
 		dialog.$wrapper.on("click.cp-console", ".cp-console-expand-form", (event) => this.toggle_form_modal_size(dialog, event.currentTarget));
 	}
 

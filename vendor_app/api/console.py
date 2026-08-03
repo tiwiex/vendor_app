@@ -17,6 +17,7 @@ VENDOR_CONSOLE_ROLES = {
     "Vendor Bid Unsealer",
     "Vendor User Switcher",
     "Requisition Approver",
+    "Vendor Registration Approver",
 }
 DEFAULT_CONSOLE_PERMISSIONS = [
     {
@@ -54,13 +55,22 @@ DEFAULT_CONSOLE_PERMISSIONS = [
         "edit_roles": "Vendor C&P Officer, Purchase User, Purchase Manager, System Manager",
         "allow_create": 1,
     },
+
+    {
+        "view_key": "vendor-registrations",
+        "label": "Vendor Registrations",
+        "allowed_roles": "Vendor C&P Officer, Vendor Registration Approver, Purchase Manager, System Manager",
+        "edit_roles": "Vendor C&P Officer, Vendor Registration Approver, Purchase Manager, System Manager",
+        "manage_roles": "Vendor Registration Approver, Purchase Manager, System Manager",
+        "allow_manage": 1,
+    },
     {
         "view_key": "suppliers",
         "label": "Suppliers",
-        "allowed_roles": "Vendor C&P Officer, Vendor Evaluator, Purchase Manager, System Manager",
+        "allowed_roles": "Vendor C&P Officer, Vendor Evaluator, Vendor Registration Approver, Purchase Manager, System Manager",
         "create_roles": "Vendor C&P Officer, Purchase Manager, System Manager",
-        "edit_roles": "Vendor C&P Officer, Purchase Manager, System Manager",
-        "manage_roles": "Vendor C&P Officer, Purchase Manager, System Manager",
+        "edit_roles": "Vendor C&P Officer, Vendor Registration Approver, Purchase Manager, System Manager",
+        "manage_roles": "Vendor C&P Officer, Vendor Registration Approver, Purchase Manager, System Manager",
         "allow_create": 1,
         "allow_manage": 1,
     },
@@ -68,7 +78,7 @@ DEFAULT_CONSOLE_PERMISSIONS = [
         "view_key": "committee",
         "label": "Committees",
         "allowed_roles": "Vendor C&P Officer, Vendor Bid Opening Committee, Vendor Bid Unsealer, Purchase Manager, System Manager",
-        "manage_roles": "Vendor C&P Officer, Purchase Manager, System Manager",
+        "manage_roles": "Vendor C&P Officer, Vendor Registration Approver, Purchase Manager, System Manager",
         "open_bid_roles": "Vendor Bid Opening Committee, Vendor Bid Unsealer, Purchase Manager, System Manager",
         "allow_manage": 1,
         "allow_open_bid": 1,
@@ -222,6 +232,7 @@ def get_console_data(company=None):
     requisitions = _get_recent_requisitions(company)
     supplier_quotations = _get_recent_supplier_quotations(company)
     purchase_orders = _get_recent_purchase_orders(company)
+    vendor_registrations = _get_recent_vendor_registrations()
     my_tasks = _get_opening_tasks(only_current_user=True)
     committee_tasks = _get_opening_tasks(only_current_user=False)
 
@@ -236,12 +247,14 @@ def get_console_data(company=None):
         "can_create_requisition": _can_create_requisition(permissions),
         "can_approve_requisition": _can_approve_requisition(permissions),
         "can_create_purchase_order": _can_create_purchase_order(permissions),
+        "can_approve_vendor_registration": _can_approve_vendor_registration(permissions),
         "view_permissions": permissions,
-        "summary": _get_summary(company, rfqs, requisitions, supplier_quotations, purchase_orders),
+        "summary": _get_summary(company, rfqs, requisitions, supplier_quotations, purchase_orders, vendor_registrations),
         "recent_rfqs": rfqs,
         "recent_requisitions": requisitions,
         "recent_supplier_quotations": supplier_quotations,
         "recent_purchase_orders": purchase_orders,
+        "recent_vendor_registrations": vendor_registrations,
         "recent_suppliers": supplier_payload.get("rows", []),
         "supplier_pagination": supplier_payload,
         "committees": _get_committees(),
@@ -291,6 +304,44 @@ def return_requisition(name, reason=None):
     _close_requisition_approval_todos(doc.name)
     _notify_requisition_owner_returned(doc, reason)
     return {"status": "Returned", "message": _("Requisition returned to the requester.")}
+
+
+@frappe.whitelist()
+def get_vendor_registration_detail(name):
+    if not _can_view_area("vendor-registrations"):
+        frappe.throw(_("You do not have permission to view vendor registrations."), frappe.PermissionError)
+    if not name or not frappe.db.exists("Vendor Registration", name):
+        frappe.throw(_("Select a valid Vendor Registration."))
+    doc = frappe.get_doc("Vendor Registration", name)
+    doc.check_permission("read")
+    return _vendor_registration_detail(doc)
+
+
+@frappe.whitelist()
+def accept_vendor_registration_requirements(name):
+    if not _can_approve_vendor_registration():
+        frappe.throw(_("You do not have permission to review vendor registrations."), frappe.PermissionError)
+    from vendor_app.vendor_app.doctype.vendor_registration.vendor_registration import accept_attached_requirements
+
+    return accept_attached_requirements(name)
+
+
+@frappe.whitelist()
+def approve_vendor_registration(name):
+    if not _can_approve_vendor_registration():
+        frappe.throw(_("You do not have permission to approve vendor registrations."), frappe.PermissionError)
+    from vendor_app.vendor_app.doctype.vendor_registration.vendor_registration import approve_registration
+
+    return approve_registration(name)
+
+
+@frappe.whitelist()
+def reject_vendor_registration(name, reason=None):
+    if not _can_approve_vendor_registration():
+        frappe.throw(_("You do not have permission to reject vendor registrations."), frappe.PermissionError)
+    from vendor_app.vendor_app.doctype.vendor_registration.vendor_registration import reject_registration
+
+    return reject_registration(name, reason=reason)
 
 
 @frappe.whitelist()
@@ -1059,6 +1110,12 @@ def _can_approve_requisition(permissions=None):
     return bool(requisition_permission.get("can_view") and requisition_permission.get("allow_manage"))
 
 
+def _can_approve_vendor_registration(permissions=None):
+    permissions = permissions or _get_view_permissions()
+    registration_permission = permissions.get("vendor-registrations", {})
+    return bool(registration_permission.get("can_view") and registration_permission.get("allow_manage"))
+
+
 def _can_create_purchase_order(permissions=None):
     permissions = permissions or _get_view_permissions()
     purchase_order_permission = permissions.get("purchase-orders", {})
@@ -1467,6 +1524,82 @@ def _requisition_overall_sourcing_status(requested_qty, remaining_qty, item_stat
     return "Not Sourced"
 
 
+def _get_recent_vendor_registrations(limit=100):
+    if not frappe.db.exists("DocType", "Vendor Registration") or not _can_view_area("vendor-registrations"):
+        return []
+    rows = frappe.get_all(
+        "Vendor Registration",
+        fields=[
+            "name",
+            "company_name",
+            "primary_contact_name",
+            "email",
+            "phone",
+            "business_category",
+            "status",
+            "supplier",
+            "portal_user",
+            "reviewed_by",
+            "reviewed_on",
+            "modified",
+            "creation",
+        ],
+        order_by="modified desc",
+        limit_page_length=limit,
+    )
+    requirement_map = _get_vendor_registration_requirement_summary([row.name for row in rows])
+    for row in rows:
+        summary = requirement_map.get(row.name, {})
+        row["required_count"] = summary.get("required_count", 0)
+        row["accepted_count"] = summary.get("accepted_count", 0)
+        row["waived_count"] = summary.get("waived_count", 0)
+        row["pending_required_count"] = summary.get("pending_required_count", 0)
+        row["attached_count"] = summary.get("attached_count", 0)
+        row["status_color"] = _vendor_registration_status_color(row.status)
+    return rows
+
+
+def _get_vendor_registration_requirement_summary(names):
+    if not names:
+        return {}
+    rows = frappe.get_all(
+        "Vendor Registration Requirement",
+        filters={"parent": ["in", names]},
+        fields=["parent", "is_required", "attachment", "review_status"],
+    )
+    summary = {}
+    for row in rows:
+        item = summary.setdefault(row.parent, {"required_count": 0, "accepted_count": 0, "waived_count": 0, "pending_required_count": 0, "attached_count": 0})
+        if row.is_required:
+            item["required_count"] += 1
+            if row.review_status not in ("Accepted", "Waived"):
+                item["pending_required_count"] += 1
+        if row.review_status == "Accepted":
+            item["accepted_count"] += 1
+        if row.review_status == "Waived":
+            item["waived_count"] += 1
+        if row.attachment:
+            item["attached_count"] += 1
+    return summary
+
+
+def _vendor_registration_detail(doc):
+    payload = doc.as_dict()
+    payload["status_color"] = _vendor_registration_status_color(doc.status)
+    payload["requirements"] = [row.as_dict() for row in (doc.get("requirements") or [])]
+    payload["can_approve"] = _can_approve_vendor_registration()
+    return payload
+
+
+def _vendor_registration_status_color(status):
+    return {
+        "Approved": "green",
+        "Pending Review": "orange",
+        "Rejected": "red",
+        "Draft": "gray",
+    }.get(status or "", "gray")
+
+
 def _get_recent_supplier_quotations(company=None):
     fields = ["name", "supplier", "company", "status", "valid_till", "docstatus", "grand_total", "currency", "modified"]
     if frappe.db.has_column("Supplier Quotation", "submission_status"):
@@ -1729,12 +1862,13 @@ def _enrich_opening_tasks(rows):
         row["opening_stage"] = get_supplier_quotation_opening_stage(row.reference_name) if get_supplier_quotation_opening_stage else None
 
 
-def _get_summary(company, rfqs, requisitions, supplier_quotations, purchase_orders=None):
+def _get_summary(company, rfqs, requisitions, supplier_quotations, purchase_orders=None, vendor_registrations=None):
     submitted_rfqs = sum(1 for row in rfqs if row.docstatus == 1)
     due_for_opening = sum(1 for row in rfqs if row.docstatus == 1 and _is_due_for_opening(row))
     pending_requisitions = _get_pending_requisition_count(company)
     pending_requisition_approvals = _get_pending_requisition_approval_count(company)
     purchase_orders = purchase_orders or []
+    vendor_registrations = vendor_registrations or []
     return {
         "pending_requisitions": pending_requisitions,
         "pending_requisition_approvals": pending_requisition_approvals,
@@ -1746,6 +1880,8 @@ def _get_summary(company, rfqs, requisitions, supplier_quotations, purchase_orde
         "commercial_opened_quotations": sum(1 for row in supplier_quotations if row.get("submission_status") == "Open"),
         "purchase_orders": len(purchase_orders),
         "open_purchase_orders": _get_open_purchase_order_count(company),
+        "pending_vendor_registrations": sum(1 for row in vendor_registrations if row.get("status") == "Pending Review"),
+        "vendor_registrations": len(vendor_registrations),
         "suppliers": frappe.db.count("Supplier"),
     }
 
