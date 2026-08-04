@@ -42,8 +42,12 @@ fixtures = [
 				"Supplier Quotation-technical_bid_docs",
 				"Supplier Quotation-commercial_bid_docs",
 				"Request for Quotation-currency",
+				"Request for Quotation-rfq_readable_exchange_rate",
+				"Request for Quotation-conversion_rate",
+				"Request for Quotation-plc_conversion_rate",
 				"Request for Quotation-technical_evaluation_section",
 				"Request for Quotation-technical_evaluation_threshold",
+				"Committee-is_technical_bid_final_approval_committee",
 				"Request for Quotation Item-source_requisition_items",
 			]]
 		],
@@ -75,7 +79,10 @@ doctype_js = {
 	"Supplier Quotation": "public/js/supplier_quotation.js",
 	"Vendor Technical Evaluation": "public/js/vendor_technical_evaluation.js"
 }
-doctype_list_js = {"Supplier Quotation" : "public/js/supplier_quotation_list.js"}
+doctype_list_js = {
+	"Request for Quotation": "public/js/request_for_quotation_list.js",
+	"Supplier Quotation": "public/js/supplier_quotation_list.js",
+}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
 # doctype_calendar_js = {"doctype" : "public/js/doctype_calendar.js"}
 

@@ -111,7 +111,7 @@ DEFAULT_CONSOLE_PERMISSIONS = [
 
 
 @frappe.whitelist()
-def send_rfq_supplier_emails(rfq_name):
+def send_rfq_supplier_emails(rfq_name, force=False):
     """Send RFQ emails to managed Supplier portal users only.
 
     ERPNext's standard RFQ sender creates Website Users and appends the supplier-row
@@ -126,24 +126,34 @@ def send_rfq_supplier_emails(rfq_name):
     if rfq.docstatus != 1:
         frappe.throw(_("RFQ must be submitted before supplier emails can be sent."))
 
-    expected_suppliers = [row.supplier for row in rfq.suppliers if row.supplier and row.send_email and not row.email_sent]
+    force = cint(force)
+    use_fallback_email = not rfq.get("email_template")
+    should_ignore_sent_flag = force or use_fallback_email
+    expected_suppliers = [
+        row.supplier
+        for row in rfq.suppliers
+        if row.supplier and row.send_email and (should_ignore_sent_flag or not row.email_sent)
+    ]
     recipient_map = _get_rfq_supplier_portal_recipients(rfq)
     _validate_rfq_supplier_recipient_map(expected_suppliers, recipient_map)
 
     link = rfq.get_link()
     sent_suppliers = []
     for rfq_supplier in rfq.suppliers:
-        if not rfq_supplier.send_email or rfq_supplier.email_sent:
+        if not rfq_supplier.send_email or (rfq_supplier.email_sent and not should_ignore_sent_flag):
             continue
         recipients = recipient_map.get(rfq_supplier.supplier) or []
         if not recipients:
             continue
 
-        mail_row = frappe._dict(rfq_supplier.as_dict())
-        mail_row.email_id = recipients
-        rfq.validate_email_id(mail_row)
-        rfq.update_supplier_part_no(rfq_supplier.supplier)
-        rfq.supplier_rfq_mail(mail_row, "", link)
+        if use_fallback_email:
+            _send_fallback_rfq_supplier_email(rfq, rfq_supplier, recipients, link)
+        else:
+            mail_row = frappe._dict(rfq_supplier.as_dict())
+            mail_row.email_id = recipients
+            rfq.validate_email_id(mail_row)
+            rfq.update_supplier_part_no(rfq_supplier.supplier)
+            rfq.supplier_rfq_mail(mail_row, "", link)
         rfq_supplier.email_sent = 1
         rfq_supplier.save(ignore_permissions=True)
         sent_suppliers.append(rfq_supplier.supplier)
@@ -205,7 +215,85 @@ def _validate_rfq_supplier_recipient_map(expected_suppliers, recipient_map):
 
 
 def handle_rfq_submit(doc, method=None):
-    send_rfq_supplier_emails(doc.name)
+    send_rfq_supplier_emails(doc.name, force=not doc.get("email_template"))
+
+
+def _send_fallback_rfq_supplier_email(rfq, rfq_supplier, recipients, link):
+    title = rfq.get("rfq_title") or rfq.get("title") or rfq.name
+    frappe.sendmail(
+        recipients=recipients,
+        subject=_("Request for Quotation {0}: {1}").format(rfq.name, title),
+        message=_get_fallback_rfq_supplier_email_message(rfq, rfq_supplier, link),
+        reference_doctype=rfq.doctype,
+        reference_name=rfq.name,
+        now=False,
+    )
+
+
+def _get_fallback_rfq_supplier_email_message(rfq, rfq_supplier, link):
+    title = rfq.get("rfq_title") or rfq.get("title") or rfq.name
+    closing = " ".join(
+        part
+        for part in [str(rfq.get("closing_date") or "").strip(), str(rfq.get("closing_time") or "").strip()]
+        if part
+    ) or "-"
+    detail_rows = _get_email_detail_rows(
+        [
+            (_("RFQ"), escape_html(rfq.name)),
+            (_("Title"), escape_html(title)),
+            (_("Company"), escape_html(rfq.get("company") or "")),
+            (_("Currency"), escape_html(rfq.get("currency") or "")),
+            (_("Closing"), escape_html(closing)),
+            (_("Supplier"), escape_html(rfq_supplier.supplier_name or rfq_supplier.supplier or "")),
+        ]
+    )
+    return """
+        <p>{greeting}</p>
+        <p>{intro}</p>
+
+        <p>
+            <a href="{link}" style="background:#0f62fe;border-radius:4px;color:#fff;display:inline-block;font-weight:600;padding:10px 14px;text-decoration:none;">
+                {open_rfq}
+            </a>
+        </p>
+
+        <table style="border-collapse:collapse;margin:16px 0;width:100%;">
+            <tbody>{detail_rows}</tbody>
+        </table>
+
+        <p style="font-weight:600;margin:16px 0 8px;">{instructions_heading}</p>
+        <ol style="margin-top:0;padding-left:20px;">
+            <li>{instruction_open}</li>
+            <li>{instruction_review}</li>
+            <li>{instruction_submit}</li>
+            <li>{instruction_deadline}</li>
+        </ol>
+    """.format(
+        greeting=_("Hello,"),
+        intro=_("You have been invited to submit a quotation for this Request for Quotation."),
+        link=escape_html(link),
+        open_rfq=_("Open RFQ"),
+        detail_rows=detail_rows,
+        instructions_heading=_("Supplier instructions"),
+        instruction_open=_("Open the RFQ link and sign in with your supplier portal account."),
+        instruction_review=_("Review the RFQ details, requested items, requirements, and any attached documents."),
+        instruction_submit=_("Save a draft if needed, then submit your technical and commercial bid before the RFQ closes."),
+        instruction_deadline=_("Late submissions cannot be accepted after the closing date and time."),
+    )
+
+
+def _get_email_detail_rows(rows):
+    cell_label_style = "border:1px solid #d9e2ec;background:#f6f8fa;font-weight:600;padding:8px;width:220px;"
+    cell_value_style = "border:1px solid #d9e2ec;padding:8px;"
+    return "".join(
+        '<tr><td style="{0}">{1}</td><td style="{2}">{3}</td></tr>'.format(
+            cell_label_style,
+            escape_html(label),
+            cell_value_style,
+            value or "-",
+        )
+        for label, value in rows
+    )
 
 
 def _create_rfq_opening_tasks_if_needed(rfq):
@@ -660,7 +748,7 @@ def switch_console_user(user, reason=None):
 
 
 @frappe.whitelist()
-def create_committee(committee_name, minimum_no_of_members_needed_to_open=2):
+def create_committee(committee_name, minimum_no_of_members_needed_to_open=2, is_technical_bid_final_approval_committee=0):
     if not _can_manage_view("committee"):
         frappe.throw(_("You do not have permission to manage committees."), frappe.PermissionError)
     committee_name = (committee_name or "").strip()
@@ -675,6 +763,8 @@ def create_committee(committee_name, minimum_no_of_members_needed_to_open=2):
     doc.opening_minutes = 1
     doc.committee_register = 1
     doc.evaluation_minutes = 1
+    if frappe.db.has_column("Committee", "is_technical_bid_final_approval_committee"):
+        doc.is_technical_bid_final_approval_committee = int(is_technical_bid_final_approval_committee or 0)
     doc.insert(ignore_permissions=True)
     frappe.db.commit()
     return {"committee": doc.name}
@@ -691,6 +781,7 @@ def get_committee_setup(committee):
     return {
         "committee": doc.name,
         "minimum_no_of_members_needed_to_open": doc.minimum_no_of_members_needed_to_open,
+        "is_technical_bid_final_approval_committee": int(getattr(doc, "is_technical_bid_final_approval_committee", 0) or 0),
         "members": [
             {"user_signature": row.user_id, "user": row.user_id, "full_name": row.full_name, "signature": row.signature}
             for row in (doc.get("committee_members") or [])
@@ -728,6 +819,25 @@ def remove_committee_member(committee, user_signature):
     doc = frappe.get_doc("Committee", committee)
     doc.set("committee_members", [row for row in (doc.get("committee_members") or []) if row.user_id != user_signature])
     doc.save(ignore_permissions=True)
+    frappe.db.commit()
+    return get_committee_setup(committee)
+
+
+@frappe.whitelist()
+def update_committee_flags(committee, is_technical_bid_final_approval_committee=0):
+    if not _can_manage_view("committee"):
+        frappe.throw(_("You do not have permission to manage committees."), frappe.PermissionError)
+    if not committee or not frappe.db.exists("Committee", committee):
+        frappe.throw(_("Select a valid Committee."))
+    if not frappe.db.has_column("Committee", "is_technical_bid_final_approval_committee"):
+        frappe.throw(_("Technical final approval committee field has not been installed. Run migrations first."))
+
+    frappe.db.set_value(
+        "Committee",
+        committee,
+        "is_technical_bid_final_approval_committee",
+        int(is_technical_bid_final_approval_committee or 0),
+    )
     frappe.db.commit()
     return get_committee_setup(committee)
 
@@ -1250,13 +1360,19 @@ def _get_recent_rfqs(company=None):
     rows = [row for row in rows if frappe.has_permission("Request for Quotation", "read", row.name)]
     status_map = _get_bid_statuses([row.name for row in rows])
     supplier_counts = _get_supplier_counts([row.name for row in rows])
+    evaluation_map = _get_technical_evaluations_by_rfq([row.name for row in rows])
 
     for row in rows:
         status = status_map.get(row.name) or {}
+        evaluation = evaluation_map.get(row.name) or {}
         row["title"] = row.get("rfq_title") or row.get("title") or row.name
         row["bid_status_label"] = status.get("label") or row.get("status") or _("Unknown")
         row["bid_status_color"] = status.get("color") or "gray"
         row["supplier_count"] = supplier_counts.get(row.name, 0)
+        row["my_technical_evaluation"] = evaluation.get("my_evaluation")
+        row["technical_evaluator_names"] = evaluation.get("evaluator_names") or []
+        row["technical_evaluation_count"] = evaluation.get("count") or 0
+        row["technical_evaluation_states"] = evaluation.get("states") or []
     return rows
 
 
@@ -1638,9 +1754,12 @@ def _get_recent_purchase_orders(company=None):
 def _get_committees():
     if not frappe.db.exists("DocType", "Committee"):
         return []
+    fields = ["name", "committee_name", "minimum_no_of_members_needed_to_open", "disabled", "modified"]
+    if frappe.db.has_column("Committee", "is_technical_bid_final_approval_committee"):
+        fields.append("is_technical_bid_final_approval_committee")
     rows = frappe.db.get_all(
         "Committee",
-        fields=["name", "committee_name", "minimum_no_of_members_needed_to_open", "disabled", "modified"],
+        fields=fields,
         order_by="modified desc",
         limit=50,
     )
@@ -1931,6 +2050,42 @@ def _get_supplier_counts(rfq_names):
         as_dict=True,
     )
     return {row.parent: row.count for row in rows}
+
+
+def _get_technical_evaluations_by_rfq(rfq_names):
+    if not rfq_names or not frappe.db.exists("DocType", "Vendor Technical Evaluation"):
+        return {}
+    rows = frappe.db.get_all(
+        "Vendor Technical Evaluation",
+        filters={
+            "request_for_quotation": ["in", rfq_names],
+            "workflow_state": ["!=", "Rejected"],
+            "assigned_evaluator": ["is", "set"],
+        },
+        fields=["name", "request_for_quotation", "assigned_evaluator", "workflow_state", "modified"],
+        order_by="modified desc",
+    )
+    by_rfq = {}
+    for row in rows:
+        item = by_rfq.setdefault(row.request_for_quotation, {"evaluators": [], "states": [], "count": 0})
+        item["count"] += 1
+        item["states"].append(row.workflow_state)
+        item["evaluators"].append(row.assigned_evaluator)
+        if row.assigned_evaluator == frappe.session.user:
+            item["my_evaluation"] = row.name
+    for item in by_rfq.values():
+        item["states"] = sorted(set(item["states"]))
+        item["evaluator_names"] = _get_user_display_names(item["evaluators"])
+    return by_rfq
+
+
+def _get_user_display_names(users):
+    users = sorted({user for user in users if user})
+    if not users:
+        return []
+    rows = frappe.db.get_all("User", filters={"name": ["in", users]}, fields=["name", "full_name"])
+    by_name = {row.name: row.full_name or row.name for row in rows}
+    return [by_name.get(user, user) for user in users]
 
 
 def _get_supplier_quotation_rfq_map(quotation_names):

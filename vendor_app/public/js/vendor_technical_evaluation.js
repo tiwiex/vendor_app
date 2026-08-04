@@ -3,7 +3,7 @@ frappe.ui.form.on("Vendor Technical Evaluation", {
 		if (frm.is_new()) return;
 
 		if (frm.doc.workflow_state === "Draft" || frm.doc.workflow_state === "Rejected") {
-			frm.add_custom_button(__("Submit Evaluation"), () => submit_technical_evaluation(frm));
+			frm.add_custom_button(__("Complete Evaluation"), () => submit_technical_evaluation(frm));
 		}
 
 		if (frm.doc.workflow_state === "Pending Final Approval") {
@@ -18,7 +18,7 @@ function submit_technical_evaluation(frm) {
 		method: "vendor_app.api.technical_evaluation.submit_evaluation",
 		args: { evaluation: frm.doc.name },
 		freeze: true,
-		freeze_message: __("Submitting technical evaluation"),
+		freeze_message: __("Completing technical evaluation"),
 		callback() {
 			frm.reload_doc();
 		},

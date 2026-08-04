@@ -11,7 +11,10 @@ def execute():
 	ensure_roles()
 	ensure_workflow_actions()
 	ensure_workflow_states()
+	ensure_final_approval_committee_field()
+	ensure_default_final_approval_committee()
 	ensure_doctypes()
+	ensure_unique_evaluator_request_index()
 	ensure_rfq_threshold_field()
 	remove_rfq_status_gate_fields()
 	allow_technical_failed_supplier_quotation_status()
@@ -59,10 +62,58 @@ def ensure_workflow_states():
 			)
 
 
+def ensure_final_approval_committee_field():
+	create_custom_fields(
+		{
+			"Committee": [
+				{
+					"fieldname": "is_technical_bid_final_approval_committee",
+					"fieldtype": "Check",
+					"label": "Technical Bid Final Approval Committee",
+					"insert_after": "minimum_no_of_members_needed_to_open",
+					"description": "Allow this committee to be selected as the default final approval group when sending RFQs for technical evaluation.",
+				}
+			]
+		},
+		update=True,
+	)
+
+
+def ensure_default_final_approval_committee():
+	if not frappe.db.has_column("Committee", "is_technical_bid_final_approval_committee"):
+		return
+	if frappe.db.exists("Committee", {"is_technical_bid_final_approval_committee": 1, "disabled": 0}):
+		return
+	committee_name = "Technical Bid Final Approval Committee"
+	if frappe.db.exists("Committee", committee_name):
+		doc = frappe.get_doc("Committee", committee_name)
+	else:
+		doc = frappe.new_doc("Committee")
+		doc.committee_name = committee_name
+		doc.minimum_no_of_members_needed_to_open = 1
+		doc.opening_minutes = 1
+		doc.committee_register = 1
+		doc.evaluation_minutes = 1
+		doc.append("committee_members", {"user_id": ensure_user_signature(frappe.session.user)})
+	doc.is_technical_bid_final_approval_committee = 1
+	doc.save(ignore_permissions=True) if doc.name else doc.insert(ignore_permissions=True)
+
+
+def ensure_user_signature(user):
+	if frappe.db.exists("User Signature", user):
+		return user
+	signature = frappe.new_doc("User Signature")
+	signature.user = user
+	signature.insert(ignore_permissions=True)
+	return signature.name
+
+
 def ensure_doctypes():
 	ensure_supplier_result_doctype()
 	ensure_final_approver_doctype()
 	ensure_evaluation_doctype()
+	ensure_evaluation_fields()
+	remove_evaluator_child_table()
 
 
 def ensure_supplier_result_doctype():
@@ -118,7 +169,7 @@ def ensure_evaluation_doctype():
 			"name": "Vendor Technical Evaluation",
 			"module": "Vendor App",
 			"custom": 1,
-			"autoname": "format:VTE-.YYYY.-.#####",
+			"autoname": "VTE-.YYYY.-.#####",
 			"allow_import": 1,
 			"track_changes": 1,
 			"fields": [
@@ -126,9 +177,13 @@ def ensure_evaluation_doctype():
 				{"fieldname": "request_for_quotation", "fieldtype": "Link", "options": "Request for Quotation", "label": "Request for Quotation", "reqd": 1, "in_list_view": 1, "in_standard_filter": 1},
 				{"fieldname": "rfq_title", "fieldtype": "Data", "label": "RFQ Title", "read_only": 1},
 				{"fieldname": "company", "fieldtype": "Link", "options": "Company", "label": "Company", "read_only": 1, "in_standard_filter": 1},
-				{"fieldname": "technical_evaluation_threshold", "fieldtype": "Percent", "label": "Technical Evaluation Threshold (%)", "reqd": 1, "in_list_view": 1},
+				{"fieldname": "technical_evaluation_threshold", "fieldtype": "Percent", "label": "Technical Evaluation Threshold (%)", "reqd": 1, "read_only": 1, "in_list_view": 1},
+				{"fieldname": "assigned_evaluator", "fieldtype": "Link", "options": "User", "label": "Assigned Evaluator", "read_only": 1, "in_list_view": 1, "in_standard_filter": 1},
 				{"fieldname": "supplier_results", "fieldtype": "Table", "options": "Vendor Technical Evaluation Supplier", "label": "Supplier Scores", "reqd": 1},
+				{"fieldname": "final_approval_committee", "fieldtype": "Link", "options": "Committee", "label": "Final Technical Approval Committee", "read_only": 1},
 				{"fieldname": "final_approvers", "fieldtype": "Table", "options": "Vendor Technical Evaluation Approver", "label": "Final Technical Approvers", "reqd": 1},
+				{"fieldname": "sent_for_evaluation_by", "fieldtype": "Link", "options": "User", "label": "Sent For Evaluation By", "read_only": 1},
+				{"fieldname": "sent_for_evaluation_on", "fieldtype": "Datetime", "label": "Sent For Evaluation On", "read_only": 1},
 				{"fieldname": "evaluation_summary", "fieldtype": "Small Text", "label": "Evaluation Summary"},
 				{"fieldname": "submitted_by", "fieldtype": "Link", "options": "User", "label": "Submitted By", "read_only": 1},
 				{"fieldname": "submitted_on", "fieldtype": "Datetime", "label": "Submitted On", "read_only": 1},
@@ -146,6 +201,104 @@ def ensure_evaluation_doctype():
 		}
 	)
 	doc.insert(ignore_permissions=True)
+
+
+def ensure_evaluation_fields():
+	if not frappe.db.exists("DocType", "Vendor Technical Evaluation"):
+		return
+	doc = frappe.get_doc("DocType", "Vendor Technical Evaluation")
+	doc.autoname = "VTE-.YYYY.-.#####"
+	existing = {row.fieldname: row for row in doc.fields}
+	if "technical_evaluation_threshold" in existing:
+		existing["technical_evaluation_threshold"].read_only = 1
+	_add_field_if_missing(
+		doc,
+		existing,
+		{
+			"fieldname": "assigned_evaluator",
+			"fieldtype": "Link",
+			"options": "User",
+			"label": "Assigned Evaluator",
+			"read_only": 1,
+			"in_list_view": 1,
+			"in_standard_filter": 1,
+		},
+		before="supplier_results",
+	)
+	if "evaluators" in existing:
+		doc.fields = [row for row in doc.fields if row.fieldname != "evaluators"]
+	_add_field_if_missing(
+		doc,
+		existing,
+		{
+			"fieldname": "final_approval_committee",
+			"fieldtype": "Link",
+			"options": "Committee",
+			"label": "Final Technical Approval Committee",
+			"read_only": 1,
+		},
+		before="final_approvers",
+	)
+	_add_field_if_missing(
+		doc,
+		existing,
+		{
+			"fieldname": "sent_for_evaluation_by",
+			"fieldtype": "Link",
+			"options": "User",
+			"label": "Sent For Evaluation By",
+			"read_only": 1,
+		},
+		before="evaluation_summary",
+	)
+	_add_field_if_missing(
+		doc,
+		existing,
+		{
+			"fieldname": "sent_for_evaluation_on",
+			"fieldtype": "Datetime",
+			"label": "Sent For Evaluation On",
+			"read_only": 1,
+		},
+		before="evaluation_summary",
+	)
+	doc.save(ignore_permissions=True)
+
+
+def _add_field_if_missing(doc, existing, field, before=None):
+	if field["fieldname"] in existing:
+		return
+	doc.append("fields", field)
+
+
+def remove_evaluator_child_table():
+	if frappe.db.exists("DocType", "Vendor Technical Evaluation Evaluator"):
+		frappe.delete_doc("DocType", "Vendor Technical Evaluation Evaluator", ignore_permissions=True)
+
+
+def ensure_unique_evaluator_request_index():
+	if not frappe.db.exists("DocType", "Vendor Technical Evaluation"):
+		return
+	index_name = "uniq_rfq_assigned_evaluator"
+	exists = frappe.db.sql(
+		"""
+		SELECT 1
+		FROM information_schema.statistics
+		WHERE table_schema = DATABASE()
+		  AND table_name = 'tabVendor Technical Evaluation'
+		  AND index_name = %s
+		LIMIT 1
+		""",
+		index_name,
+	)
+	if exists:
+		return
+	frappe.db.sql(
+		"""
+		ALTER TABLE `tabVendor Technical Evaluation`
+		ADD UNIQUE KEY `uniq_rfq_assigned_evaluator` (`request_for_quotation`, `assigned_evaluator`)
+		"""
+	)
 
 
 def ensure_rfq_threshold_field():

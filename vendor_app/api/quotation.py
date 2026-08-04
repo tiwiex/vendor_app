@@ -5,7 +5,7 @@ import datetime
 import json
 import frappe
 from frappe import _
-from frappe.utils import get_time, getdate, nowdate, get_datetime, cint
+from frappe.utils import get_time, getdate, nowdate, get_datetime, cint, flt
 from erpnext.accounts.party import get_party_account_currency
 from vendor_app.utils.supplier_portal import get_unique_supplier_for_user, validate_user_can_act_for_supplier
 
@@ -24,6 +24,34 @@ def _allow_multiple_supplier_quotations():
 	if not _rfq_opening_app_installed():
 		return True
 	return bool(cint(frappe.db.get_single_value("RFQ Opening Settings", "allow_multiple_supplier_quotations_from_portal")))
+
+
+def _get_rfq_currency_context(rfq_name, fallback_currency=None):
+	if not rfq_name:
+		return {"currency": fallback_currency, "conversion_rate": 1.0, "plc_conversion_rate": 1.0}
+	fields = ["currency", "conversion_rate"]
+	if frappe.db.has_column("Request for Quotation", "rfq_readable_exchange_rate"):
+		fields.append("rfq_readable_exchange_rate")
+	if frappe.db.has_column("Request for Quotation", "plc_conversion_rate"):
+		fields.append("plc_conversion_rate")
+	values = frappe.db.get_value("Request for Quotation", rfq_name, fields, as_dict=True) or {}
+	readable_rate = flt(values.get("rfq_readable_exchange_rate"))
+	conversion_rate = (1 / readable_rate) if readable_rate > 0 else (flt(values.get("conversion_rate")) or 1.0)
+	plc_conversion_rate = flt(values.get("plc_conversion_rate")) or conversion_rate
+	return {
+		"currency": values.get("currency") or fallback_currency,
+		"conversion_rate": conversion_rate,
+		"plc_conversion_rate": plc_conversion_rate,
+	}
+
+
+def _apply_rfq_currency_context(sq_doc, rfq_name):
+	context = _get_rfq_currency_context(rfq_name, sq_doc.get("currency"))
+	if context.get("currency"):
+		sq_doc.currency = context.get("currency")
+	sq_doc.conversion_rate = context.get("conversion_rate") or 1.0
+	if sq_doc.meta.has_field("plc_conversion_rate"):
+		sq_doc.plc_conversion_rate = context.get("plc_conversion_rate") or sq_doc.conversion_rate
 
 
 def _count_supplier_rfq_quotations(supplier, rfq_name, exclude_quotation=None):
@@ -150,9 +178,11 @@ def create_and_submit_quotation(quotation_data):
 		_validate_rfq_portal_submission(rfq_name, supplier)
 
 		# Get currency if not provided
-		currency = quotation_data.get("currency") or get_party_account_currency(
+		fallback_currency = quotation_data.get("currency") or get_party_account_currency(
 			"Supplier", quotation_data.get("supplier"), quotation_data.get("company")
 		)
+		currency_context = _get_rfq_currency_context(rfq_name, fallback_currency)
+		currency = currency_context.get("currency")
 		
 		# Get buying price list if not provided
 		buying_price_list = quotation_data.get("buying_price_list") or frappe.db.get_value(
@@ -168,7 +198,8 @@ def create_and_submit_quotation(quotation_data):
 			"supplier": supplier,
 			"company": quotation_data.get("company"),
 			"currency": currency,
-			"conversion_rate": 1.0,
+			"conversion_rate": currency_context.get("conversion_rate") or 1.0,
+			"plc_conversion_rate": currency_context.get("plc_conversion_rate") or currency_context.get("conversion_rate") or 1.0,
 			"buying_price_list": buying_price_list,
 			"transaction_date": nowdate(),
 			"valid_till": valid_till,
@@ -300,7 +331,7 @@ def create_draft_quotation(quotation_data):
 			
 			# Update quotation fields
 			sq_doc.terms = quotation_data.get("terms", "")
-			sq_doc.currency = quotation_data.get("currency") or sq_doc.currency
+			_apply_rfq_currency_context(sq_doc, rfq_name)
 			sq_doc.valid_till = _get_supplier_quotation_valid_till(quotation_data)
 			_apply_rfq_title_to_supplier_quotation(sq_doc, rfq_name)
 			sq_doc.items = []  # Clear existing items to re-add
@@ -364,9 +395,11 @@ def create_draft_quotation(quotation_data):
 		
 		# Create new draft if none exists
 		# Get currency if not provided
-		currency = quotation_data.get("currency") or get_party_account_currency(
+		fallback_currency = quotation_data.get("currency") or get_party_account_currency(
 			"Supplier", supplier, quotation_data.get("company")
 		)
+		currency_context = _get_rfq_currency_context(rfq_name, fallback_currency)
+		currency = currency_context.get("currency")
 		
 		# Get buying price list if not provided
 		buying_price_list = quotation_data.get("buying_price_list") or frappe.db.get_value(
@@ -379,7 +412,8 @@ def create_draft_quotation(quotation_data):
 			"supplier": supplier,
 			"company": quotation_data.get("company"),
 			"currency": currency,
-			"conversion_rate": 1.0,
+			"conversion_rate": currency_context.get("conversion_rate") or 1.0,
+			"plc_conversion_rate": currency_context.get("plc_conversion_rate") or currency_context.get("conversion_rate") or 1.0,
 			"buying_price_list": buying_price_list,
 			"transaction_date": nowdate(),
 			"valid_till": _get_supplier_quotation_valid_till(quotation_data),
@@ -589,6 +623,7 @@ def submit_draft_quotation(quotation_name):
 		_validate_rfq_portal_submission(rfq_name, sq_doc.supplier, exclude_quotation=sq_doc.name)
 		_apply_rfq_opening_status(sq_doc, rfq_name)
 		_apply_rfq_title_to_supplier_quotation(sq_doc, rfq_name)
+		_apply_rfq_currency_context(sq_doc, rfq_name)
 
 		# Submit the quotation
 		sq_doc.flags.ignore_permissions = True
