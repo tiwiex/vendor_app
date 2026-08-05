@@ -10,6 +10,7 @@ from vendor_app.api.sourcing import consolidate_rfq_items, get_rfq_qty_by_mr_ite
 
 
 ADMIN_ROLES = {"System Manager", "Purchase Manager"}
+FINAL_APPROVAL_TODO_PREFIX = "Complete final technical approval for evaluation"
 VENDOR_CONSOLE_ROLES = {
     "Vendor C&P Officer",
     "Vendor Evaluator",
@@ -1376,6 +1377,9 @@ def _get_recent_rfqs(company=None):
         row["technical_evaluator_names"] = evaluation.get("evaluator_names") or []
         row["technical_evaluation_count"] = evaluation.get("count") or 0
         row["technical_evaluation_states"] = evaluation.get("states") or []
+        if row["bid_status_label"].startswith("Commercial Opened") and row["technical_evaluation_states"] and row["technical_evaluation_states"] != ["Approved"]:
+            row["bid_status_label"] = _("Technical Final Approval Pending")
+            row["bid_status_color"] = "orange"
     return rows
 
 
@@ -1965,6 +1969,13 @@ def _enrich_opening_tasks(rows):
         row["closing_date"] = rfq.get("closing_date") or row.get("date")
         row["closing_time"] = rfq.get("closing_time") or row.get("due_time")
         row["opening_stage"] = get_supplier_quotation_opening_stage(row.reference_name) if get_supplier_quotation_opening_stage else None
+        description = row.get("description") or ""
+        if description.startswith(FINAL_APPROVAL_TODO_PREFIX):
+            row["task_type"] = "technical_final_approval"
+            match = re.search(r"evaluation\s+([A-Z0-9-]+)\s+for\s+RFQ", description)
+            row["technical_evaluation"] = match.group(1) if match else None
+        else:
+            row["task_type"] = "bid_opening"
 
 
 def _get_summary(company, rfqs, requisitions, supplier_quotations, purchase_orders=None, vendor_registrations=None):

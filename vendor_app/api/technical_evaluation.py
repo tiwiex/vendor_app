@@ -10,6 +10,7 @@ TECHNICAL_OPENED = "Technical Opened"
 COMMERCIAL_OPENED = "Open"
 TECHNICAL_FAILED = "Technical Failed"
 EVALUATOR_ROLE = "Vendor Technical Evaluator"
+FINAL_APPROVAL_TODO_PREFIX = "Complete final technical approval for evaluation"
 
 
 @frappe.whitelist()
@@ -116,6 +117,7 @@ def get_evaluation_summary(rfq_name):
 	evaluations = _get_active_evaluations(rfq_name)
 	threshold = _get_summary_threshold(rfq_name, evaluations)
 	evaluation_docs = [frappe.get_doc(TECHNICAL_EVALUATION_DOCTYPE, row.name) for row in evaluations]
+	pending_approvals_for_user = set(_get_pending_final_approval_names_for_approver(rfq_name, frappe.session.user))
 	evaluator_users = [doc.get("assigned_evaluator") for doc in evaluation_docs if doc.get("assigned_evaluator")]
 	evaluator_names = _get_user_display_names(evaluator_users)
 	quotations = _get_rfq_supplier_quotation_rows_for_summary(rfq_name)
@@ -160,6 +162,7 @@ def get_evaluation_summary(rfq_name):
 		"threshold": threshold,
 		"all_approved": bool(evaluations) and all(row.workflow_state == "Approved" for row in evaluations),
 		"pending_evaluations": [row.name for row in evaluations if row.workflow_state != "Approved"],
+		"pending_final_approval_evaluation": _get_pending_final_approval_for_approver(rfq_name, frappe.session.user),
 		"evaluations": [
 			{
 				"name": doc.name,
@@ -171,6 +174,7 @@ def get_evaluation_summary(rfq_name):
 				"submitted_on": doc.get("submitted_on"),
 				"approved_by": doc.get("approved_by"),
 				"approved_on": doc.get("approved_on"),
+				"can_current_user_approve": int(doc.name in pending_approvals_for_user),
 			}
 			for doc in evaluation_docs
 		],
@@ -262,6 +266,7 @@ def send_to_final_approval(rfq_name):
 		doc.flags.allow_final_approval_send = True
 		doc.save(ignore_permissions=True)
 		share_with_final_approvers(doc)
+		create_final_approval_todos(doc)
 		notify_final_approvers(doc)
 
 	frappe.db.commit()
@@ -290,6 +295,7 @@ def approve_evaluation(evaluation, remarks=None):
 	if remarks:
 		doc.approval_remarks = remarks
 	doc.save(ignore_permissions=True)
+	close_final_approval_todos(doc.name)
 	frappe.db.commit()
 	return {"name": doc.name, "workflow_state": doc.workflow_state}
 
@@ -305,6 +311,7 @@ def reject_evaluation(evaluation, remarks=None):
 	doc.approved_on = None
 	doc.approval_remarks = remarks or ""
 	doc.save(ignore_permissions=True)
+	close_final_approval_todos(doc.name)
 	frappe.db.commit()
 	return {"name": doc.name, "workflow_state": doc.workflow_state}
 
@@ -388,6 +395,52 @@ def share_with_final_approvers(doc):
 			share=0,
 			notify=0,
 		)
+
+
+def create_final_approval_todos(doc):
+	description = _("{0} {1} for RFQ {2}.").format(FINAL_APPROVAL_TODO_PREFIX, doc.name, doc.request_for_quotation)
+	for row in doc.get("final_approvers") or []:
+		user = row.user
+		if not user:
+			continue
+		if frappe.db.exists(
+			"ToDo",
+			{
+				"reference_type": "Request for Quotation",
+				"reference_name": doc.request_for_quotation,
+				"allocated_to": user,
+				"status": "Open",
+				"description": description,
+			},
+		):
+			continue
+		todo = frappe.get_doc(
+			{
+				"doctype": "ToDo",
+				"allocated_to": user,
+				"reference_type": "Request for Quotation",
+				"reference_name": doc.request_for_quotation,
+				"description": description,
+				"priority": "High",
+				"status": "Open",
+			}
+		)
+		todo.insert(ignore_permissions=True)
+
+
+def close_final_approval_todos(evaluation_name):
+	description_prefix = _("{0} {1}").format(FINAL_APPROVAL_TODO_PREFIX, evaluation_name)
+	todos = frappe.get_all(
+		"ToDo",
+		filters={
+			"reference_type": "Request for Quotation",
+			"status": "Open",
+			"description": ["like", "{0}%".format(description_prefix)],
+		},
+		fields=["name"],
+	)
+	for todo in todos:
+		frappe.db.set_value("ToDo", todo.name, "status", "Closed", update_modified=True)
 
 
 def share_with_evaluator(doc):
@@ -738,10 +791,15 @@ def _get_active_evaluations(rfq_name):
 
 
 def _get_pending_final_approval_for_approver(rfq_name, approver):
+	rows = _get_pending_final_approval_names_for_approver(rfq_name, approver, limit=1)
+	return rows[0] if rows else None
+
+
+def _get_pending_final_approval_names_for_approver(rfq_name, approver, limit=None):
 	if not approver:
-		return None
-	rows = frappe.db.sql(
-		"""
+		return []
+	limit_clause = "LIMIT {0}".format(int(limit)) if limit else ""
+	query = """
 		SELECT vte.name
 		FROM `tabVendor Technical Evaluation` vte
 		INNER JOIN `tabVendor Technical Evaluation Approver` approver
@@ -750,12 +808,14 @@ def _get_pending_final_approval_for_approver(rfq_name, approver):
 		  AND vte.workflow_state = 'Pending Final Approval'
 		  AND approver.user = %(approver)s
 		ORDER BY vte.modified desc
-		LIMIT 1
-		""",
+		{limit_clause}
+	""".format(limit_clause=limit_clause)
+	rows = frappe.db.sql(
+		query,
 		{"rfq_name": rfq_name, "approver": approver},
 		as_dict=True,
 	)
-	return rows[0].name if rows else None
+	return [row.name for row in rows]
 
 
 def _can_send_to_final_approval(rfq_name, evaluations):

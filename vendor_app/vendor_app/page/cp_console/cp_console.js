@@ -256,6 +256,9 @@ class CPConsole {
 		this.wrapper.on("click", ".cp-console-open-bid", (event) => this.handle_open_bid_action(event));
 		this.wrapper.on("click", "[data-rfq-evaluation]", (event) => this.handle_rfq_evaluation_action($(event.currentTarget).data("rfq-evaluation")));
 		this.wrapper.on("click", "[data-rfq-final-approval]", (event) => this.handle_rfq_final_approval_action($(event.currentTarget).data("rfq-final-approval")));
+		this.wrapper.on("click", "[data-rfq-approval-review]", (event) => this.open_rfq_final_approval_dialog($(event.currentTarget).data("rfq-approval-review")));
+		this.wrapper.on("click", "[data-technical-approval-action]", (event) => this.handle_technical_approval_action(event));
+		this.wrapper.on("click", "[data-technical-approval-task]", (event) => this.handle_technical_approval_task(event));
 		this.wrapper.on("click", "[data-requisition-approve]", (event) => this.approve_requisition($(event.currentTarget).data("requisition-approve")));
 		this.wrapper.on("click", "[data-requisition-return]", (event) => this.return_requisition($(event.currentTarget).data("requisition-return")));
 		this.wrapper.on("click", "[data-vendor-registration-accept]", (event) => this.accept_vendor_registration_requirements($(event.currentTarget).data("vendor-registration-accept")));
@@ -973,7 +976,7 @@ class CPConsole {
 			actions.push(`<button class="btn btn-xs btn-primary" data-rfq-final-approval="${this.escape(row.name)}">${__("Send for Approval")}</button>`);
 		}
 		if (row.my_final_approval_evaluation) {
-			actions.push(`<button class="btn btn-xs btn-primary" data-form-modal="Vendor Technical Evaluation" data-name="${this.escape(row.my_final_approval_evaluation)}">${__("Technical Final Approval")}</button>`);
+			actions.push(`<button class="btn btn-xs btn-primary" data-rfq-approval-review="${this.escape(row.name)}">${__("Technical Final Approval")}</button>`);
 		}
 		if ((row.bid_status_label || "").startsWith("Technical Opened") && !(row.technical_evaluation_count || 0)) {
 			actions.push(`<button class="btn btn-xs btn-primary" data-rfq-evaluation="${this.escape(row.name)}">${__("Send for Evaluation")}</button>`);
@@ -1099,6 +1102,12 @@ class CPConsole {
 	}
 
 	render_opening_task_action(row) {
+		if (row.task_type === "technical_final_approval") {
+			if (row.status !== "Open") {
+				return this.status_pill(__("Completed"), "green");
+			}
+			return `<button class="btn btn-xs btn-primary" type="button" data-technical-approval-task="${this.escape(row.name)}" data-evaluation="${this.escape(row.technical_evaluation || "")}" data-rfq="${this.escape(row.reference_name || "")}">${__("Complete Final Approval")}</button>`;
+		}
 		const stage = row.opening_stage || "technical";
 		if (stage === "complete") {
 			return this.status_pill(__("Opening Complete"), "green");
@@ -1848,6 +1857,7 @@ class CPConsole {
 				{ label: __("Status"), render: (row) => this.status_pill(row.workflow_state, row.workflow_state === "Approved" ? "green" : "blue") },
 				{ label: __("Summary"), render: (row) => this.escape(row.evaluation_summary || "") },
 				{ label: __("Approval Remarks"), render: (row) => this.escape(row.approval_remarks || "") },
+				{ label: __("Action"), render: (row) => this.render_technical_approval_action(row) },
 			]) : ""}
 			${results.length ? this.render_modal_table(results, [
 				{ label: __("Supplier"), key: "supplier" },
@@ -1866,6 +1876,22 @@ class CPConsole {
 			const value = score.score === null || score.score === undefined ? __("Pending") : `${this.float(score.score)}%`;
 			return `<div>${this.escape(score.evaluator_name || score.evaluator || "")}: ${this.escape(value)} <span class="text-muted">${this.escape(score.workflow_state || "")}</span></div>`;
 		}).join("");
+	}
+
+	render_technical_approval_action(row) {
+		if (!row) return "";
+		if (row.can_current_user_approve) {
+			return `
+				<div class="cp-console-row-actions">
+					<button class="btn btn-xs btn-primary" type="button" data-technical-approval-action="approve" data-evaluation="${this.escape(row.name)}">${__("Approve")}</button>
+					<button class="btn btn-xs btn-default" type="button" data-technical-approval-action="reject" data-evaluation="${this.escape(row.name)}">${__("Reject")}</button>
+				</div>
+			`;
+		}
+		if (row.workflow_state === "Pending Final Approval") {
+			return this.status_pill(__("Awaiting Final Approver"), "orange");
+		}
+		return "";
 	}
 
 	render_register(register) {
@@ -1917,6 +1943,9 @@ class CPConsole {
 	open_task_modal(name) {
 		const rows = [...(this.data.my_opening_tasks || []), ...(this.data.committee_tasks || [])];
 		const row = rows.find((item) => item.name === name) || { name };
+		const actionButton = row.task_type === "technical_final_approval"
+			? `<button class="btn btn-primary" type="button" data-technical-approval-task="${this.escape(row.name)}" data-evaluation="${this.escape(row.technical_evaluation || "")}" data-rfq="${this.escape(row.reference_name || "")}">${__("Complete Final Approval")}</button>`
+			: "";
 		const dialog = new frappe.ui.Dialog({
 			title: row.reference_name || row.name,
 			size: "large",
@@ -1931,7 +1960,8 @@ class CPConsole {
 				[__("Description"), row.description],
 			])}
 			<div class="cp-console-modal-actions">
-				<button class="btn btn-default" data-form-modal="Request for Quotation" data-name="${this.escape(row.reference_name || "")}">${__("Open RFQ")}</button>
+				${actionButton}
+				<button class="btn btn-default" type="button" data-form-modal="Request for Quotation" data-name="${this.escape(row.reference_name || "")}">${__("Open RFQ")}</button>
 			</div>
 		`);
 		dialog.show();
@@ -2166,10 +2196,120 @@ class CPConsole {
 		dialog.$wrapper.on("click.cp-console", "[data-generate-rfq]", (event) => this.generate_rfq_from_requisition($(event.currentTarget).data("generate-rfq"), dialog));
 		dialog.$wrapper.on("click.cp-console", ".cp-console-open-bid", (event) => this.handle_open_bid_action(event, dialog));
 		dialog.$wrapper.on("click.cp-console", "[data-rfq-evaluation]", (event) => this.handle_rfq_evaluation_action($(event.currentTarget).data("rfq-evaluation"), dialog));
+		dialog.$wrapper.on("click.cp-console", "[data-rfq-approval-review]", (event) => this.open_rfq_final_approval_dialog($(event.currentTarget).data("rfq-approval-review"), dialog));
+		dialog.$wrapper.on("click.cp-console", "[data-technical-approval-action]", (event) => this.handle_technical_approval_action(event, dialog));
+		dialog.$wrapper.on("click.cp-console", "[data-technical-approval-task]", (event) => this.handle_technical_approval_task(event, dialog));
 		dialog.$wrapper.on("click.cp-console", "[data-vendor-registration-accept]", (event) => this.accept_vendor_registration_requirements($(event.currentTarget).data("vendor-registration-accept"), dialog));
 		dialog.$wrapper.on("click.cp-console", "[data-vendor-registration-approve]", (event) => this.approve_vendor_registration($(event.currentTarget).data("vendor-registration-approve"), dialog));
 		dialog.$wrapper.on("click.cp-console", "[data-vendor-registration-reject]", (event) => this.reject_vendor_registration($(event.currentTarget).data("vendor-registration-reject"), dialog));
 		dialog.$wrapper.on("click.cp-console", ".cp-console-expand-form", (event) => this.toggle_form_modal_size(dialog, event.currentTarget));
+	}
+
+	open_rfq_final_approval_dialog(rfqName, sourceDialog) {
+		if (!rfqName) return;
+		frappe.call({
+			method: "vendor_app.api.technical_evaluation.get_evaluation_summary",
+			args: { rfq_name: rfqName },
+			freeze: true,
+			freeze_message: __("Loading technical final approval"),
+			callback: (r) => {
+				const summary = r.message || {};
+				const dialog = new frappe.ui.Dialog({
+					title: __("Technical Final Approval"),
+					size: "extra-large",
+					fields: [{ fieldtype: "HTML", fieldname: "content" }],
+				});
+				dialog.show();
+				dialog.fields_dict.content.$wrapper.html(
+					this.render_technical_evaluation_summary(summary)
+					|| `<div class="text-muted">${__("No technical evaluations were found for this RFQ.")}</div>`
+				);
+				this.bind_dialog_events(dialog);
+				if (sourceDialog) sourceDialog.hide();
+			},
+		});
+	}
+
+	handle_technical_approval_action(event, sourceDialog) {
+		if (event && event.preventDefault) event.preventDefault();
+		const $target = $(event.currentTarget);
+		const evaluation = $target.data("evaluation");
+		const action = $target.data("technical-approval-action");
+		if (!evaluation || !action) return;
+		const isApprove = action === "approve";
+		const dialog = new frappe.ui.Dialog({
+			title: isApprove ? __("Approve Technical Evaluation") : __("Reject Technical Evaluation"),
+			fields: [{ fieldtype: "Small Text", fieldname: "remarks", label: __("Remarks") }],
+			primary_action_label: isApprove ? __("Approve") : __("Reject"),
+			primary_action: (values) => {
+				frappe.call({
+					method: `vendor_app.api.technical_evaluation.${isApprove ? "approve_evaluation" : "reject_evaluation"}`,
+					args: { evaluation, remarks: values.remarks },
+					freeze: true,
+					freeze_message: __("Updating technical evaluation"),
+					callback: () => {
+						dialog.hide();
+						frappe.show_alert({
+							message: isApprove ? __("Technical evaluation approved.") : __("Technical evaluation rejected."),
+							indicator: isApprove ? "green" : "orange",
+						});
+						if (sourceDialog) {
+							sourceDialog.hide();
+						}
+						this.refresh();
+					},
+				});
+			},
+		});
+		dialog.show();
+	}
+
+	handle_technical_approval_task(event, sourceDialog) {
+		if (event && event.preventDefault) event.preventDefault();
+		const $target = $(event.currentTarget);
+		const evaluation = $target.data("evaluation");
+		const rfqName = $target.data("rfq");
+		if (!evaluation) {
+			if (rfqName) this.open_rfq_final_approval_dialog(rfqName, sourceDialog);
+			return;
+		}
+		this.open_technical_approval_task_dialog(evaluation, rfqName, sourceDialog);
+	}
+
+	open_technical_approval_task_dialog(evaluation, rfqName, sourceDialog) {
+		frappe.call({
+			method: "vendor_app.api.technical_evaluation.get_evaluation_summary",
+			args: { rfq_name: rfqName },
+			freeze: true,
+			freeze_message: __("Loading final approval task"),
+			callback: (r) => {
+				const summary = r.message || {};
+				const row = (summary.evaluations || []).find((item) => item.name === evaluation) || { name: evaluation };
+				const dialog = new frappe.ui.Dialog({
+					title: __("Technical Final Approval"),
+					size: "large",
+					fields: [{ fieldtype: "HTML", fieldname: "body" }],
+				});
+				dialog.fields_dict.body.$wrapper.html(`
+					${this.render_key_values([
+						[__("RFQ"), summary.rfq_name || rfqName],
+						[__("Evaluation"), row.name],
+						[__("Evaluator"), row.evaluator_name || row.assigned_evaluator || ""],
+						[__("Threshold"), `${this.float(summary.threshold || 0)}%`],
+						[__("Status"), row.workflow_state || __("Pending")],
+						[__("Summary"), row.evaluation_summary || ""],
+					])}
+					<div class="cp-console-modal-actions cp-console-modal-actions-left">
+						<button class="btn btn-primary" type="button" data-technical-approval-action="approve" data-evaluation="${this.escape(row.name)}">${__("Approve")}</button>
+						<button class="btn btn-default" type="button" data-technical-approval-action="reject" data-evaluation="${this.escape(row.name)}">${__("Reject")}</button>
+						<button class="btn btn-default" type="button" data-form-modal="Vendor Technical Evaluation" data-name="${this.escape(row.name)}">${__("Open Evaluation")}</button>
+					</div>
+				`);
+				dialog.show();
+				this.bind_dialog_events(dialog);
+				if (sourceDialog) sourceDialog.hide();
+			},
+		});
 	}
 
 

@@ -24,7 +24,7 @@ function open_rfq_evaluation_dispatch(rfqName) {
 				return;
 			}
 			if (context.pending_final_approval_evaluation) {
-				frappe.set_route("Form", "Vendor Technical Evaluation", context.pending_final_approval_evaluation);
+				open_rfq_list_final_approval_dialog(rfqName);
 				return;
 			}
 			if (context.can_send_final_approval) {
@@ -119,6 +119,101 @@ function send_rfq_to_final_approval_from_list(rfqName) {
 			},
 		});
 	});
+}
+
+function open_rfq_list_final_approval_dialog(rfqName) {
+	frappe.call({
+		method: "vendor_app.api.technical_evaluation.get_evaluation_summary",
+		args: { rfq_name: rfqName },
+		freeze: true,
+		freeze_message: __("Loading final technical approval"),
+		callback(r) {
+			const summary = r.message || {};
+			const dialog = new frappe.ui.Dialog({
+				title: __("Technical Final Approval"),
+				size: "large",
+				fields: [{ fieldtype: "HTML", fieldname: "body" }],
+			});
+			dialog.show();
+			render_rfq_list_final_approval_dialog(dialog, summary, rfqName);
+		},
+	});
+}
+
+function render_rfq_list_final_approval_dialog(dialog, summary, rfqName) {
+	const evaluations = summary.evaluations || [];
+	dialog.fields_dict.body.$wrapper.html(`
+		<div style="margin-bottom: 12px;"><strong>${frappe.utils.escape_html(summary.rfq_name || rfqName)}</strong></div>
+		<div class="table-responsive">
+			<table class="table table-bordered">
+				<thead>
+					<tr>
+						<th>${__("Evaluation")}</th>
+						<th>${__("Evaluator")}</th>
+						<th>${__("Status")}</th>
+						<th>${__("Action")}</th>
+					</tr>
+				</thead>
+				<tbody>
+					${evaluations.map((row) => `
+						<tr>
+							<td>${frappe.utils.escape_html(row.name || "")}</td>
+							<td>${frappe.utils.escape_html(row.evaluator_name || row.assigned_evaluator || "")}</td>
+							<td>${frappe.utils.escape_html(row.workflow_state || "")}</td>
+							<td>
+								${cint(row.can_current_user_approve) ? `
+									<button class="btn btn-xs btn-primary" type="button" data-rfq-list-approval-action="approve" data-evaluation="${frappe.utils.escape_html(row.name)}">${__("Approve")}</button>
+									<button class="btn btn-xs btn-default" type="button" data-rfq-list-approval-action="reject" data-evaluation="${frappe.utils.escape_html(row.name)}">${__("Reject")}</button>
+								` : `<span class="text-muted">${__("Awaiting Final Approver")}</span>`}
+							</td>
+						</tr>
+					`).join("") || `<tr><td colspan="4" class="text-muted">${__("No evaluations found.")}</td></tr>`}
+				</tbody>
+			</table>
+		</div>
+	`);
+	dialog.$wrapper.off("click.rfq-list-final-approval");
+	dialog.$wrapper.on("click.rfq-list-final-approval", "[data-rfq-list-approval-action]", (event) => {
+		event.preventDefault();
+		const $target = $(event.currentTarget);
+		const evaluation = $target.data("evaluation");
+		const action = $target.data("rfq-list-approval-action");
+		open_rfq_list_technical_approval_action_dialog(dialog, rfqName, evaluation, action);
+	});
+}
+
+function open_rfq_list_technical_approval_action_dialog(parentDialog, rfqName, evaluation, action) {
+	if (!evaluation || !action) return;
+	const isApprove = action === "approve";
+	const dialog = new frappe.ui.Dialog({
+		title: isApprove ? __("Approve Technical Evaluation") : __("Reject Technical Evaluation"),
+		fields: [{ fieldtype: "Small Text", fieldname: "remarks", label: __("Remarks") }],
+		primary_action_label: isApprove ? __("Approve") : __("Reject"),
+		primary_action(values) {
+			frappe.call({
+				method: `vendor_app.api.technical_evaluation.${isApprove ? "approve_evaluation" : "reject_evaluation"}`,
+				args: { evaluation, remarks: values.remarks },
+				freeze: true,
+				freeze_message: __("Updating technical evaluation"),
+				callback() {
+					dialog.hide();
+					frappe.show_alert({
+						message: isApprove ? __("Technical evaluation approved.") : __("Technical evaluation rejected."),
+						indicator: isApprove ? "green" : "orange",
+					});
+					frappe.call({
+						method: "vendor_app.api.technical_evaluation.get_evaluation_summary",
+						args: { rfq_name: rfqName },
+						callback(r) {
+							render_rfq_list_final_approval_dialog(parentDialog, r.message || {}, rfqName);
+							cur_list && cur_list.refresh();
+						},
+					});
+				},
+			});
+		},
+	});
+	dialog.show();
 }
 
 function render_rfq_evaluator_checklist(evaluators) {
