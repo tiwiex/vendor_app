@@ -164,6 +164,7 @@ def get_evaluation_summary(rfq_name):
 		"rfq_name": rfq_name,
 		"threshold": threshold,
 		"all_approved": bool(evaluations) and all(row.workflow_state == "Approved" for row in evaluations),
+		"can_current_user_approve_any": int(bool(pending_approvals_for_user)),
 		"pending_evaluations": [row.name for row in evaluations if row.workflow_state != "Approved"],
 		"pending_final_approval_evaluation": _get_pending_final_approval_for_approver(rfq_name, frappe.session.user),
 		"evaluations": [
@@ -311,17 +312,7 @@ def submit_evaluation(evaluation, remarks=None):
 @frappe.whitelist()
 def approve_evaluation(evaluation, remarks=None):
 	doc = _get_evaluation_doc(evaluation, "write")
-	if doc.workflow_state != "Pending Final Approval":
-		frappe.throw(_("Only technical evaluations pending final approval can be approved."))
-	_validate_final_approver(doc)
-	_validate_scores(doc)
-	doc.workflow_state = "Approved"
-	doc.approved_by = frappe.session.user
-	doc.approved_on = now_datetime()
-	if remarks:
-		doc.approval_remarks = remarks
-	doc.save(ignore_permissions=True)
-	close_final_approval_todos(doc.name)
+	_apply_approval(doc, remarks)
 	frappe.db.commit()
 	return {"name": doc.name, "workflow_state": doc.workflow_state}
 
@@ -329,17 +320,37 @@ def approve_evaluation(evaluation, remarks=None):
 @frappe.whitelist()
 def reject_evaluation(evaluation, remarks=None):
 	doc = _get_evaluation_doc(evaluation, "write")
-	if doc.workflow_state != "Pending Final Approval":
-		frappe.throw(_("Only technical evaluations pending final approval can be rejected."))
-	_validate_final_approver(doc)
-	doc.workflow_state = "Rejected"
-	doc.approved_by = None
-	doc.approved_on = None
-	doc.approval_remarks = remarks or ""
-	doc.save(ignore_permissions=True)
-	close_final_approval_todos(doc.name)
+	_apply_rejection(doc, remarks)
 	frappe.db.commit()
 	return {"name": doc.name, "workflow_state": doc.workflow_state}
+
+
+@frappe.whitelist()
+def approve_final_approval(rfq_name, remarks=None):
+	names = _get_pending_final_approval_names_for_approver(rfq_name, frappe.session.user)
+	if not names:
+		frappe.throw(_("There are no pending final approvals assigned to you for this RFQ."))
+
+	for name in names:
+		doc = _get_evaluation_doc(name, "write")
+		_apply_approval(doc, remarks)
+
+	frappe.db.commit()
+	return {"rfq_name": rfq_name, "approved": names}
+
+
+@frappe.whitelist()
+def reject_final_approval(rfq_name, remarks=None):
+	names = _get_pending_final_approval_names_for_approver(rfq_name, frappe.session.user)
+	if not names:
+		frappe.throw(_("There are no pending final approvals assigned to you for this RFQ."))
+
+	for name in names:
+		doc = _get_evaluation_doc(name, "write")
+		_apply_rejection(doc, remarks)
+
+	frappe.db.commit()
+	return {"rfq_name": rfq_name, "rejected": names}
 
 
 def get_approved_evaluation(rfq_name):
@@ -723,6 +734,32 @@ def _validate_workflow_transition(doc):
 		if doc.workflow_state == "Approved":
 			doc.approved_by = doc.approved_by or frappe.session.user
 			doc.approved_on = doc.approved_on or now_datetime()
+
+
+def _apply_approval(doc, remarks=None):
+	if doc.workflow_state != "Pending Final Approval":
+		frappe.throw(_("Only technical evaluations pending final approval can be approved."))
+	_validate_final_approver(doc)
+	_validate_scores(doc)
+	doc.workflow_state = "Approved"
+	doc.approved_by = frappe.session.user
+	doc.approved_on = now_datetime()
+	if remarks is not None:
+		doc.approval_remarks = remarks
+	doc.save(ignore_permissions=True)
+	close_final_approval_todos(doc.name)
+
+
+def _apply_rejection(doc, remarks=None):
+	if doc.workflow_state != "Pending Final Approval":
+		frappe.throw(_("Only technical evaluations pending final approval can be rejected."))
+	_validate_final_approver(doc)
+	doc.workflow_state = "Rejected"
+	doc.approved_by = None
+	doc.approved_on = None
+	doc.approval_remarks = remarks or ""
+	doc.save(ignore_permissions=True)
+	close_final_approval_todos(doc.name)
 
 
 def _is_selected_final_approver(doc):

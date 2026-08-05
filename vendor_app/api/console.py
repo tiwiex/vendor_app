@@ -317,17 +317,36 @@ def get_console_data(company=None):
     if not _has_console_access():
         frappe.throw(_("You do not have permission to access the C&P Console."))
 
-    rfqs = _get_recent_rfqs(company)
-    requisitions = _get_recent_requisitions(company)
-    supplier_quotations = _get_recent_supplier_quotations(company)
-    purchase_orders = _get_recent_purchase_orders(company)
-    vendor_registrations = _get_recent_vendor_registrations()
-    my_tasks = _get_opening_tasks(only_current_user=True)
-    committee_tasks = _get_opening_tasks(only_current_user=False)
+    rfqs = _safe_console_section("recent_rfqs", _get_recent_rfqs, company, fallback=[])
+    requisitions = _safe_console_section("recent_requisitions", _get_recent_requisitions, company, fallback=[])
+    supplier_quotations = _safe_console_section(
+        "recent_supplier_quotations", _get_recent_supplier_quotations, company, fallback=[]
+    )
+    purchase_orders = _safe_console_section("recent_purchase_orders", _get_recent_purchase_orders, company, fallback=[])
+    vendor_registrations = _safe_console_section(
+        "recent_vendor_registrations", _get_recent_vendor_registrations, fallback=[]
+    )
+    my_tasks = _safe_console_section("my_opening_tasks", _get_opening_tasks, only_current_user=True, fallback=[])
+    committee_tasks = _safe_console_section(
+        "committee_opening_tasks", _get_opening_tasks, only_current_user=False, fallback=[]
+    )
 
     permissions = _get_view_permissions()
 
-    supplier_payload = get_suppliers(limit_start=0, limit=50)
+    supplier_payload = _safe_console_section(
+        "recent_suppliers", get_suppliers, limit_start=0, limit=50, fallback={"rows": [], "count": 0}
+    )
+    summary = _safe_console_section(
+        "summary",
+        _get_summary,
+        company,
+        rfqs,
+        requisitions,
+        supplier_quotations,
+        purchase_orders,
+        vendor_registrations,
+        fallback={},
+    )
 
     return {
         "can_switch_user": _can_switch_user(permissions),
@@ -338,7 +357,7 @@ def get_console_data(company=None):
         "can_create_purchase_order": _can_create_purchase_order(permissions),
         "can_approve_vendor_registration": _can_approve_vendor_registration(permissions),
         "view_permissions": permissions,
-        "summary": _get_summary(company, rfqs, requisitions, supplier_quotations, purchase_orders, vendor_registrations),
+        "summary": summary,
         "recent_rfqs": rfqs,
         "recent_requisitions": requisitions,
         "recent_supplier_quotations": supplier_quotations,
@@ -350,6 +369,14 @@ def get_console_data(company=None):
         "my_opening_tasks": my_tasks,
         "committee_tasks": committee_tasks,
     }
+
+
+def _safe_console_section(section_name, fn, *args, fallback=None, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except Exception:
+        frappe.log_error(frappe.get_traceback(), "CP Console section failed: {0}".format(section_name))
+        return fallback
 
 
 @frappe.whitelist()
@@ -1361,7 +1388,12 @@ def _get_recent_rfqs(company=None):
     rows = [row for row in rows if frappe.has_permission("Request for Quotation", "read", row.name)]
     status_map = _get_bid_statuses([row.name for row in rows])
     supplier_counts = _get_supplier_counts([row.name for row in rows])
-    evaluation_map = {}
+    opening_task_map = _get_current_user_rfq_opening_task_map([row.name for row in rows])
+    try:
+        evaluation_map = _get_technical_evaluations_by_rfq([row.name for row in rows])
+    except Exception:
+        frappe.log_error(frappe.get_traceback(), "CP Console technical evaluation summary failed")
+        evaluation_map = {}
 
     for row in rows:
         status = status_map.get(row.name) or {}
@@ -1370,6 +1402,8 @@ def _get_recent_rfqs(company=None):
         row["bid_status_label"] = status.get("label") or row.get("status") or _("Unknown")
         row["bid_status_color"] = status.get("color") or "gray"
         row["supplier_count"] = supplier_counts.get(row.name, 0)
+        row["my_opening_todo"] = (opening_task_map.get(row.name) or {}).get("todo_name")
+        row["my_opening_stage"] = (opening_task_map.get(row.name) or {}).get("opening_stage")
         row["my_technical_evaluation"] = evaluation.get("my_evaluation")
         row["my_final_approval_evaluation"] = evaluation.get("my_final_approval_evaluation")
         row["can_send_technical_final_approval"] = evaluation.get("can_send_final_approval") or 0
@@ -1380,6 +1414,9 @@ def _get_recent_rfqs(company=None):
         if row["bid_status_label"].startswith("Commercial Opened") and row["technical_evaluation_states"] and row["technical_evaluation_states"] != ["Approved"]:
             row["bid_status_label"] = _("Technical Final Approval Pending")
             row["bid_status_color"] = "orange"
+        elif row["bid_status_label"].startswith("Technical Opened") and row["technical_evaluation_states"] == ["Approved"]:
+            row["bid_status_label"] = _("{0} • Evaluation Approved").format(row["bid_status_label"])
+            row["bid_status_color"] = "green"
     return rows
 
 
@@ -1945,6 +1982,34 @@ def _get_opening_tasks(only_current_user=False):
     rows = [row for row in rows if row.reference_name and frappe.has_permission("Request for Quotation", "read", row.reference_name)]
     _enrich_opening_tasks(rows)
     return rows
+
+
+def _get_current_user_rfq_opening_task_map(rfq_names):
+    if not rfq_names:
+        return {}
+    rows = frappe.db.get_all(
+        "ToDo",
+        filters={
+            "reference_type": "Request for Quotation",
+            "reference_name": ["in", rfq_names],
+            "allocated_to": frappe.session.user,
+            "status": "Open",
+        },
+        fields=["name", "status", "date", "allocated_to", "reference_name", "description", "modified"],
+        order_by="date asc, modified desc",
+        limit=max(len(rfq_names) * 3, 20),
+    )
+    rows = [row for row in rows if row.reference_name and frappe.has_permission("Request for Quotation", "read", row.reference_name)]
+    _enrich_opening_tasks(rows)
+    task_map = {}
+    for row in rows:
+        if row.get("task_type") != "bid_opening":
+            continue
+        task_map.setdefault(
+            row.reference_name,
+            {"todo_name": row.name, "opening_stage": row.get("opening_stage")},
+        )
+    return task_map
 
 
 def _enrich_opening_tasks(rows):

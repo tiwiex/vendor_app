@@ -972,11 +972,14 @@ class CPConsole {
 		if (row.my_technical_evaluation) {
 			actions.push(`<button class="btn btn-xs btn-default" data-form-modal="Vendor Technical Evaluation" data-name="${this.escape(row.my_technical_evaluation)}">${__("Open My Evaluation")}</button>`);
 		}
+		if (row.my_opening_todo && row.my_opening_stage === "commercial" && row.can_open_commercial_bid) {
+			actions.push(`<button class="btn btn-xs btn-primary cp-console-open-bid" data-rfq="${this.escape(row.name)}" data-stage="commercial" data-todo="${this.escape(row.my_opening_todo)}">${__("Open Commercial Bid")}</button>`);
+		}
 		if (row.can_send_technical_final_approval) {
 			actions.push(`<button class="btn btn-xs btn-primary" data-rfq-final-approval="${this.escape(row.name)}">${__("Send for Approval")}</button>`);
 		}
 		if (row.my_final_approval_evaluation) {
-			actions.push(`<button class="btn btn-xs btn-primary" data-rfq-approval-review="${this.escape(row.name)}">${__("Technical Final Approval")}</button>`);
+			actions.push(`<button class="btn btn-xs btn-primary" data-rfq-approval-review="${this.escape(row.name)}">${__("Approve Technical Evaluation")}</button>`);
 		}
 		if ((row.bid_status_label || "").startsWith("Technical Opened") && !(row.technical_evaluation_count || 0)) {
 			actions.push(`<button class="btn btn-xs btn-primary" data-rfq-evaluation="${this.escape(row.name)}">${__("Send for Evaluation")}</button>`);
@@ -1844,6 +1847,12 @@ class CPConsole {
 		const evaluations = summary.evaluations || [];
 		const results = summary.supplier_results || [];
 		if (!evaluations.length && !results.length) return "";
+		const approvalActions = summary.can_current_user_approve_any ? `
+			<div class="cp-console-modal-actions cp-console-modal-actions-left" style="margin-bottom: 12px;">
+				<button class="btn btn-primary" type="button" data-technical-approval-action="approve" data-rfq="${this.escape(summary.rfq_name || "")}">${__("Approve All")}</button>
+				<button class="btn btn-default" type="button" data-technical-approval-action="reject" data-rfq="${this.escape(summary.rfq_name || "")}">${__("Reject All")}</button>
+			</div>
+		` : "";
 		return `
 			<h4>${__("Technical Evaluation Summary")}</h4>
 			${this.render_key_values([
@@ -1851,13 +1860,13 @@ class CPConsole {
 				[__("Final Approval"), summary.all_approved ? __("Approved") : __("Pending")],
 				[__("Pending"), (summary.pending_evaluations || []).join(", ") || __("None")],
 			])}
+			${approvalActions}
 			${evaluations.length ? this.render_modal_table(evaluations, [
 				{ label: __("Evaluation"), render: (row) => `<button class="btn btn-xs btn-default" data-form-modal="Vendor Technical Evaluation" data-name="${this.escape(row.name)}">${this.escape(row.name)}</button>` },
 				{ label: __("Evaluator"), key: "evaluator_name" },
 				{ label: __("Status"), render: (row) => this.status_pill(row.workflow_state, row.workflow_state === "Approved" ? "green" : "blue") },
 				{ label: __("Summary"), render: (row) => this.escape(row.evaluation_summary || "") },
 				{ label: __("Approval Remarks"), render: (row) => this.escape(row.approval_remarks || "") },
-				{ label: __("Action"), render: (row) => this.render_technical_approval_action(row) },
 			]) : ""}
 			${results.length ? this.render_modal_table(results, [
 				{ label: __("Supplier"), key: "supplier" },
@@ -1876,22 +1885,6 @@ class CPConsole {
 			const value = score.score === null || score.score === undefined ? __("Pending") : `${this.float(score.score)}%`;
 			return `<div>${this.escape(score.evaluator_name || score.evaluator || "")}: ${this.escape(value)} <span class="text-muted">${this.escape(score.workflow_state || "")}</span></div>`;
 		}).join("");
-	}
-
-	render_technical_approval_action(row) {
-		if (!row) return "";
-		if (row.can_current_user_approve) {
-			return `
-				<div class="cp-console-row-actions">
-					<button class="btn btn-xs btn-primary" type="button" data-technical-approval-action="approve" data-evaluation="${this.escape(row.name)}">${__("Approve")}</button>
-					<button class="btn btn-xs btn-default" type="button" data-technical-approval-action="reject" data-evaluation="${this.escape(row.name)}">${__("Reject")}</button>
-				</div>
-			`;
-		}
-		if (row.workflow_state === "Pending Final Approval") {
-			return this.status_pill(__("Awaiting Final Approver"), "orange");
-		}
-		return "";
 	}
 
 	render_register(register) {
@@ -2233,24 +2226,24 @@ class CPConsole {
 	handle_technical_approval_action(event, sourceDialog) {
 		if (event && event.preventDefault) event.preventDefault();
 		const $target = $(event.currentTarget);
-		const evaluation = $target.data("evaluation");
+		const rfqName = $target.data("rfq");
 		const action = $target.data("technical-approval-action");
-		if (!evaluation || !action) return;
+		if (!rfqName || !action) return;
 		const isApprove = action === "approve";
 		const dialog = new frappe.ui.Dialog({
-			title: isApprove ? __("Approve Technical Evaluation") : __("Reject Technical Evaluation"),
+			title: isApprove ? __("Approve Technical Final Approval") : __("Reject Technical Final Approval"),
 			fields: [{ fieldtype: "Small Text", fieldname: "remarks", label: __("Remarks") }],
-			primary_action_label: isApprove ? __("Approve") : __("Reject"),
+			primary_action_label: isApprove ? __("Approve All") : __("Reject All"),
 			primary_action: (values) => {
 				frappe.call({
-					method: `vendor_app.api.technical_evaluation.${isApprove ? "approve_evaluation" : "reject_evaluation"}`,
-					args: { evaluation, remarks: values.remarks },
+					method: `vendor_app.api.technical_evaluation.${isApprove ? "approve_final_approval" : "reject_final_approval"}`,
+					args: { rfq_name: rfqName, remarks: values.remarks },
 					freeze: true,
-					freeze_message: __("Updating technical evaluation"),
+					freeze_message: __("Updating final technical approval"),
 					callback: () => {
 						dialog.hide();
 						frappe.show_alert({
-							message: isApprove ? __("Technical evaluation approved.") : __("Technical evaluation rejected."),
+							message: isApprove ? __("Technical evaluations approved.") : __("Technical evaluations rejected."),
 							indicator: isApprove ? "green" : "orange",
 						});
 						if (sourceDialog) {
@@ -2284,7 +2277,6 @@ class CPConsole {
 			freeze_message: __("Loading final approval task"),
 			callback: (r) => {
 				const summary = r.message || {};
-				const row = (summary.evaluations || []).find((item) => item.name === evaluation) || { name: evaluation };
 				const dialog = new frappe.ui.Dialog({
 					title: __("Technical Final Approval"),
 					size: "large",
@@ -2293,17 +2285,16 @@ class CPConsole {
 				dialog.fields_dict.body.$wrapper.html(`
 					${this.render_key_values([
 						[__("RFQ"), summary.rfq_name || rfqName],
-						[__("Evaluation"), row.name],
-						[__("Evaluator"), row.evaluator_name || row.assigned_evaluator || ""],
 						[__("Threshold"), `${this.float(summary.threshold || 0)}%`],
-						[__("Status"), row.workflow_state || __("Pending")],
-						[__("Summary"), row.evaluation_summary || ""],
+						[__("Final Approval"), summary.all_approved ? __("Approved") : __("Pending")],
+						[__("Pending"), (summary.pending_evaluations || []).join(", ") || __("None")],
 					])}
 					<div class="cp-console-modal-actions cp-console-modal-actions-left">
-						<button class="btn btn-primary" type="button" data-technical-approval-action="approve" data-evaluation="${this.escape(row.name)}">${__("Approve")}</button>
-						<button class="btn btn-default" type="button" data-technical-approval-action="reject" data-evaluation="${this.escape(row.name)}">${__("Reject")}</button>
-						<button class="btn btn-default" type="button" data-form-modal="Vendor Technical Evaluation" data-name="${this.escape(row.name)}">${__("Open Evaluation")}</button>
+						<button class="btn btn-primary" type="button" data-technical-approval-action="approve" data-rfq="${this.escape(summary.rfq_name || rfqName)}">${__("Approve All")}</button>
+						<button class="btn btn-default" type="button" data-technical-approval-action="reject" data-rfq="${this.escape(summary.rfq_name || rfqName)}">${__("Reject All")}</button>
+						<button class="btn btn-default" type="button" data-form-modal="Request for Quotation" data-name="${this.escape(summary.rfq_name || rfqName)}">${__("Open RFQ")}</button>
 					</div>
+					${this.render_technical_evaluation_summary(summary)}
 				`);
 				dialog.show();
 				this.bind_dialog_events(dialog);

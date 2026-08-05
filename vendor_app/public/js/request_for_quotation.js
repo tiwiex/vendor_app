@@ -303,7 +303,7 @@ function add_technical_evaluation_button(frm) {
 				frm.add_custom_button(__("Send for Approval"), () => send_rfq_to_final_approval(frm), __("Technical Evaluation"));
 			}
 			if (context.pending_final_approval_evaluation) {
-				frm.add_custom_button(__("Technical Final Approval"), () => {
+				frm.add_custom_button(__("Approve Technical Evaluation"), () => {
 					open_rfq_final_approval_dialog(frm);
 				}, __("Technical Evaluation"));
 			}
@@ -356,23 +356,21 @@ function open_rfq_final_approval_dialog(frm) {
 
 function render_rfq_final_approval_dialog(dialog, summary, frm) {
 	const evaluations = summary.evaluations || [];
-	const actionRows = evaluations.map((row) => {
-		const canApprove = cint(row.can_current_user_approve);
-		return `
-			<tr>
-				<td>${frappe.utils.escape_html(row.name || "")}</td>
-				<td>${frappe.utils.escape_html(row.evaluator_name || row.assigned_evaluator || "")}</td>
-				<td>${frappe.utils.escape_html(row.workflow_state || "")}</td>
-				<td>${frappe.utils.escape_html(row.evaluation_summary || "")}</td>
-				<td>
-					${canApprove ? `
-						<button class="btn btn-xs btn-primary" type="button" data-rfq-technical-approval-action="approve" data-evaluation="${frappe.utils.escape_html(row.name)}">${__("Approve")}</button>
-						<button class="btn btn-xs btn-default" type="button" data-rfq-technical-approval-action="reject" data-evaluation="${frappe.utils.escape_html(row.name)}">${__("Reject")}</button>
-					` : `<span class="text-muted">${__("Awaiting Final Approver")}</span>`}
-				</td>
-			</tr>
-		`;
-	}).join("");
+	const actionRows = evaluations.map((row) => `
+		<tr>
+			<td>${frappe.utils.escape_html(row.name || "")}</td>
+			<td>${frappe.utils.escape_html(row.evaluator_name || row.assigned_evaluator || "")}</td>
+			<td>${frappe.utils.escape_html(row.workflow_state || "")}</td>
+			<td>${frappe.utils.escape_html(row.evaluation_summary || "")}</td>
+			<td>${frappe.utils.escape_html(row.approval_remarks || "")}</td>
+		</tr>
+	`).join("");
+	const actionButtons = cint(summary.can_current_user_approve_any) ? `
+		<div class="cp-console-modal-actions cp-console-modal-actions-left" style="margin-bottom: 12px;">
+			<button class="btn btn-primary" type="button" data-rfq-technical-approval-action="approve">${__("Approve All")}</button>
+			<button class="btn btn-default" type="button" data-rfq-technical-approval-action="reject">${__("Reject All")}</button>
+		</div>
+	` : "";
 
 	dialog.fields_dict.body.$wrapper.html(`
 		<div class="cp-console-kv" style="margin-bottom: 16px;">
@@ -380,6 +378,7 @@ function render_rfq_final_approval_dialog(dialog, summary, frm) {
 			<div><dt>${__("Threshold")}</dt><dd>${frappe.utils.escape_html(format_rfq_threshold(summary.threshold))}</dd></div>
 			<div><dt>${__("Final Approval")}</dt><dd>${frappe.utils.escape_html(summary.all_approved ? __("Approved") : __("Pending"))}</dd></div>
 		</div>
+		${actionButtons}
 		<div class="table-responsive">
 			<table class="table table-bordered">
 				<thead>
@@ -388,7 +387,7 @@ function render_rfq_final_approval_dialog(dialog, summary, frm) {
 						<th>${__("Evaluator")}</th>
 						<th>${__("Status")}</th>
 						<th>${__("Summary")}</th>
-						<th>${__("Action")}</th>
+						<th>${__("Approval Remarks")}</th>
 					</tr>
 				</thead>
 				<tbody>${actionRows || `<tr><td colspan="5" class="text-muted">${__("No evaluations found.")}</td></tr>`}</tbody>
@@ -400,29 +399,28 @@ function render_rfq_final_approval_dialog(dialog, summary, frm) {
 	dialog.$wrapper.on("click.rfq-final-approval", "[data-rfq-technical-approval-action]", (event) => {
 		event.preventDefault();
 		const $target = $(event.currentTarget);
-		const evaluation = $target.data("evaluation");
 		const action = $target.data("rfq-technical-approval-action");
-		open_rfq_technical_approval_action_dialog(dialog, evaluation, action, frm);
+		open_rfq_technical_approval_action_dialog(dialog, action, frm);
 	});
 }
 
-function open_rfq_technical_approval_action_dialog(parentDialog, evaluation, action, frm) {
-	if (!evaluation || !action) return;
+function open_rfq_technical_approval_action_dialog(parentDialog, action, frm) {
+	if (!action) return;
 	const isApprove = action === "approve";
 	const dialog = new frappe.ui.Dialog({
-		title: isApprove ? __("Approve Technical Evaluation") : __("Reject Technical Evaluation"),
+		title: isApprove ? __("Approve Technical Final Approval") : __("Reject Technical Final Approval"),
 		fields: [{ fieldtype: "Small Text", fieldname: "remarks", label: __("Remarks") }],
-		primary_action_label: isApprove ? __("Approve") : __("Reject"),
+		primary_action_label: isApprove ? __("Approve All") : __("Reject All"),
 		primary_action(values) {
 			frappe.call({
-				method: `vendor_app.api.technical_evaluation.${isApprove ? "approve_evaluation" : "reject_evaluation"}`,
-				args: { evaluation, remarks: values.remarks },
+				method: `vendor_app.api.technical_evaluation.${isApprove ? "approve_final_approval" : "reject_final_approval"}`,
+				args: { rfq_name: frm.doc.name, remarks: values.remarks },
 				freeze: true,
-				freeze_message: __("Updating technical evaluation"),
+				freeze_message: __("Updating final technical approval"),
 				callback() {
 					dialog.hide();
 					frappe.show_alert({
-						message: isApprove ? __("Technical evaluation approved.") : __("Technical evaluation rejected."),
+						message: isApprove ? __("Technical evaluations approved.") : __("Technical evaluations rejected."),
 						indicator: isApprove ? "green" : "orange",
 					});
 					frappe.call({

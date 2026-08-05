@@ -5,6 +5,15 @@ from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 WORKFLOW_NAME = "Vendor Technical Evaluation Approval"
 EVALUATOR_ROLE = "Vendor Technical Evaluator"
 APPROVER_ROLE = "Vendor Technical Approver"
+FINAL_APPROVAL_REQUEST_ROLES = (
+	"Vendor C&P Officer",
+	"Vendor Bid Opening Committee",
+	"Vendor Bid Unsealer",
+	"Purchase User",
+	"Purchase Manager",
+	"System Manager",
+)
+FINAL_APPROVAL_TRANSITION_ROLES = (APPROVER_ROLE,) + FINAL_APPROVAL_REQUEST_ROLES
 
 
 def execute():
@@ -37,7 +46,7 @@ def ensure_roles():
 
 
 def ensure_workflow_actions():
-	for action in ("Submit Evaluation", "Approve", "Reject", "Revise"):
+	for action in ("Submit Evaluation", "Send for Approval", "Approve", "Reject", "Revise"):
 		if not frappe.db.exists("Workflow Action Master", action):
 			frappe.get_doc({"doctype": "Workflow Action Master", "workflow_action_name": action}).insert(
 				ignore_permissions=True
@@ -381,7 +390,37 @@ def setup_workflow():
 	workflow.append("transitions", {"state": "Draft", "action": "Submit Evaluation", "next_state": "Evaluation Submitted", "allowed": EVALUATOR_ROLE, "allow_self_approval": 1})
 	workflow.append("transitions", {"state": "Rejected", "action": "Submit Evaluation", "next_state": "Evaluation Submitted", "allowed": EVALUATOR_ROLE, "allow_self_approval": 1})
 	workflow.append("transitions", {"state": "Evaluation Submitted", "action": "Revise", "next_state": "Draft", "allowed": EVALUATOR_ROLE, "allow_self_approval": 1})
-	workflow.append("transitions", {"state": "Pending Final Approval", "action": "Approve", "next_state": "Approved", "allowed": APPROVER_ROLE, "allow_self_approval": 1})
-	workflow.append("transitions", {"state": "Pending Final Approval", "action": "Reject", "next_state": "Rejected", "allowed": APPROVER_ROLE, "allow_self_approval": 1})
+	for role in FINAL_APPROVAL_REQUEST_ROLES:
+		workflow.append(
+			"transitions",
+			{
+				"state": "Evaluation Submitted",
+				"action": "Send for Approval",
+				"next_state": "Pending Final Approval",
+				"allowed": role,
+				"allow_self_approval": 1,
+			},
+		)
+	for role in FINAL_APPROVAL_TRANSITION_ROLES:
+		workflow.append(
+			"transitions",
+			{
+				"state": "Pending Final Approval",
+				"action": "Approve",
+				"next_state": "Approved",
+				"allowed": role,
+				"allow_self_approval": 1,
+			},
+		)
+		workflow.append(
+			"transitions",
+			{
+				"state": "Pending Final Approval",
+				"action": "Reject",
+				"next_state": "Rejected",
+				"allowed": role,
+				"allow_self_approval": 1,
+			},
+		)
 	workflow.append("transitions", {"state": "Rejected", "action": "Revise", "next_state": "Draft", "allowed": EVALUATOR_ROLE, "allow_self_approval": 1})
 	workflow.save(ignore_permissions=True) if workflow.name else workflow.insert(ignore_permissions=True)
