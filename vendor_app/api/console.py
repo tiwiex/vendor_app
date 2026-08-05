@@ -1370,6 +1370,9 @@ def _get_recent_rfqs(company=None):
         row["bid_status_color"] = status.get("color") or "gray"
         row["supplier_count"] = supplier_counts.get(row.name, 0)
         row["my_technical_evaluation"] = evaluation.get("my_evaluation")
+        row["my_final_approval_evaluation"] = evaluation.get("my_final_approval_evaluation")
+        row["can_send_technical_final_approval"] = evaluation.get("can_send_final_approval") or 0
+        row["can_open_commercial_bid"] = evaluation.get("can_open_commercial_bid") or 0
         row["technical_evaluator_names"] = evaluation.get("evaluator_names") or []
         row["technical_evaluation_count"] = evaluation.get("count") or 0
         row["technical_evaluation_states"] = evaluation.get("states") or []
@@ -1713,8 +1716,12 @@ def _get_recent_supplier_quotations(company=None):
     )
     rows = [row for row in rows if frappe.has_permission("Supplier Quotation", "read", row.name)]
     rfq_map = _get_supplier_quotation_rfq_map([row.name for row in rows])
+    evaluation_map = _get_technical_evaluations_by_rfq([rfq for rfq in set(rfq_map.values()) if rfq])
     for row in rows:
-        row["request_for_quotation"] = rfq_map.get(row.name)
+        rfq_name = rfq_map.get(row.name)
+        evaluation = evaluation_map.get(rfq_name) or {}
+        row["request_for_quotation"] = rfq_name
+        row["can_show_commercial_bid"] = 1 if not rfq_name else int(evaluation.get("can_open_commercial_bid") or 0)
         row["status_color"] = _quotation_status_color(row.get("submission_status") or row.get("status"))
     return rows
 
@@ -2055,6 +2062,8 @@ def _get_supplier_counts(rfq_names):
 def _get_technical_evaluations_by_rfq(rfq_names):
     if not rfq_names or not frappe.db.exists("DocType", "Vendor Technical Evaluation"):
         return {}
+    from vendor_app.api.technical_evaluation import _can_send_for_evaluation
+
     rows = frappe.db.get_all(
         "Vendor Technical Evaluation",
         filters={
@@ -2065,6 +2074,24 @@ def _get_technical_evaluations_by_rfq(rfq_names):
         fields=["name", "request_for_quotation", "assigned_evaluator", "workflow_state", "modified"],
         order_by="modified desc",
     )
+    pending_approval_rows = frappe.db.sql(
+        """
+        SELECT vte.name, vte.request_for_quotation
+        FROM `tabVendor Technical Evaluation` vte
+        INNER JOIN `tabVendor Technical Evaluation Approver` approver
+            ON approver.parent = vte.name
+        WHERE vte.request_for_quotation IN %(rfq_names)s
+          AND vte.workflow_state = 'Pending Final Approval'
+          AND approver.user = %(user)s
+        ORDER BY vte.modified desc
+        """,
+        {"rfq_names": tuple(rfq_names), "user": frappe.session.user},
+        as_dict=True,
+    )
+    pending_approval_by_rfq = {}
+    for row in pending_approval_rows:
+        pending_approval_by_rfq.setdefault(row.request_for_quotation, row.name)
+
     by_rfq = {}
     for row in rows:
         item = by_rfq.setdefault(row.request_for_quotation, {"evaluators": [], "states": [], "count": 0})
@@ -2073,9 +2100,14 @@ def _get_technical_evaluations_by_rfq(rfq_names):
         item["evaluators"].append(row.assigned_evaluator)
         if row.assigned_evaluator == frappe.session.user:
             item["my_evaluation"] = row.name
-    for item in by_rfq.values():
+    for rfq_name, item in by_rfq.items():
         item["states"] = sorted(set(item["states"]))
         item["evaluator_names"] = _get_user_display_names(item["evaluators"])
+        item["my_final_approval_evaluation"] = pending_approval_by_rfq.get(rfq_name)
+        item["can_send_final_approval"] = int(
+            bool(set(item["states"]).intersection({"Draft", "Rejected"})) and _can_send_for_evaluation(rfq_name)
+        )
+        item["can_open_commercial_bid"] = int(bool(item["states"]) and item["states"] == ["Approved"])
     return by_rfq
 
 

@@ -23,6 +23,14 @@ function open_rfq_evaluation_dispatch(rfqName) {
 				frappe.set_route("Form", "Vendor Technical Evaluation", context.existing_evaluation);
 				return;
 			}
+			if (context.pending_final_approval_evaluation) {
+				frappe.set_route("Form", "Vendor Technical Evaluation", context.pending_final_approval_evaluation);
+				return;
+			}
+			if (context.can_send_final_approval) {
+				send_rfq_to_final_approval_from_list(rfqName);
+				return;
+			}
 			if (!context.can_send) {
 				const alreadySent = (context.existing_evaluations || []).length;
 				frappe.msgprint({
@@ -96,6 +104,21 @@ function open_rfq_send_for_evaluation_dialog(rfqName, context) {
 	dialog.show();
 	dialog.fields_dict.evaluators_html.$wrapper.html(render_rfq_evaluator_checklist(evaluators));
 	if (!evaluators.length) dialog.disable_primary_action();
+}
+
+function send_rfq_to_final_approval_from_list(rfqName) {
+	frappe.confirm(__("Send completed technical evaluations for final approval? Evaluators will no longer revise scores unless an approver rejects the evaluation."), () => {
+		frappe.call({
+			method: "vendor_app.api.technical_evaluation.send_to_final_approval",
+			args: { rfq_name: rfqName },
+			freeze: true,
+			freeze_message: __("Sending for final technical approval"),
+			callback() {
+				frappe.show_alert({ message: __("Technical evaluation sent for final approval."), indicator: "green" });
+				cur_list && cur_list.refresh();
+			},
+		});
+	});
 }
 
 function render_rfq_evaluator_checklist(evaluators) {

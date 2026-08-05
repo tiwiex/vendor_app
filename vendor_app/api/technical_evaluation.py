@@ -18,16 +18,20 @@ def get_evaluation_dispatch_context(rfq_name):
 		frappe.throw(_("You do not have permission to view this RFQ."), frappe.PermissionError)
 
 	stage = _get_opening_stage(rfq_name)
-	threshold = frappe.db.get_value("Request for Quotation", rfq_name, "technical_evaluation_threshold") or 60
 	current_user_evaluation = _get_existing_evaluation_for_evaluator(rfq_name, frappe.session.user)
 	active_evaluations = _get_active_evaluations(rfq_name)
+	threshold = _get_summary_threshold(rfq_name, active_evaluations)
+	pending_final_approval = _get_pending_final_approval_for_approver(rfq_name, frappe.session.user)
 	return {
 		"rfq_name": rfq_name,
 		"threshold": flt(threshold),
 		"opening_stage": stage,
 		"can_send": stage == "commercial" and not active_evaluations and _can_send_for_evaluation(rfq_name),
+		"can_send_final_approval": _can_send_to_final_approval(rfq_name, active_evaluations),
+		"can_open_commercial_bid": _can_open_commercial_bid(active_evaluations),
 		"existing_evaluation": current_user_evaluation,
 		"current_user_evaluation": current_user_evaluation,
+		"pending_final_approval_evaluation": pending_final_approval,
 		"existing_evaluations": active_evaluations,
 		"evaluators": get_technical_evaluator_users(),
 		"final_approval_committees": get_final_approval_committees(),
@@ -228,20 +232,49 @@ def get_or_create_for_rfq(rfq_name):
 
 
 @frappe.whitelist()
-def submit_evaluation(evaluation, remarks=None):
-	doc = _get_evaluation_doc(evaluation, "write")
-	if doc.workflow_state not in ("Draft", "Rejected"):
-		frappe.throw(_("Only draft or rejected technical evaluations can be submitted."))
-	_validate_scores(doc)
-	doc.workflow_state = "Pending Final Approval"
-	doc.submitted_by = frappe.session.user
-	doc.submitted_on = now_datetime()
-	if remarks:
-		doc.evaluation_summary = remarks
-	doc.save(ignore_permissions=True)
-	share_with_final_approvers(doc)
+def send_to_final_approval(rfq_name):
+	if not _can_send_for_evaluation(rfq_name):
+		frappe.throw(_("You do not have permission to send this RFQ for final technical approval."), frappe.PermissionError)
+
+	evaluations = _get_active_evaluations(rfq_name)
+	if not evaluations:
+		frappe.throw(_("Send this RFQ for technical evaluation before requesting final technical approval."))
+
+	docs = [frappe.get_doc(TECHNICAL_EVALUATION_DOCTYPE, row.name) for row in evaluations]
+	ready_docs = []
+	for doc in docs:
+		if doc.workflow_state == "Approved":
+			continue
+		if doc.workflow_state == "Pending Final Approval":
+			continue
+		if doc.workflow_state not in ("Draft", "Rejected"):
+			frappe.throw(_("Technical evaluation {0} is not ready for final approval.").format(doc.name))
+		_validate_scores(doc)
+		ready_docs.append(doc)
+
+	if not ready_docs:
+		frappe.throw(_("There are no draft technical evaluations ready to send for final approval."))
+
+	for doc in ready_docs:
+		doc.workflow_state = "Pending Final Approval"
+		doc.submitted_by = frappe.session.user
+		doc.submitted_on = now_datetime()
+		doc.flags.allow_final_approval_send = True
+		doc.save(ignore_permissions=True)
+		share_with_final_approvers(doc)
+		notify_final_approvers(doc)
+
 	frappe.db.commit()
-	return {"name": doc.name, "workflow_state": doc.workflow_state}
+	return {
+		"rfq_name": rfq_name,
+		"sent": [doc.name for doc in ready_docs],
+		"pending": [row.name for row in _get_active_evaluations(rfq_name) if row.workflow_state != "Approved"],
+	}
+
+
+@frappe.whitelist()
+def submit_evaluation(evaluation, remarks=None):
+	frappe.throw(_("Use Send for Approval from the RFQ after evaluator scores are ready."))
 
 
 @frappe.whitelist()
@@ -382,6 +415,58 @@ def notify_evaluators(doc, evaluator_users):
 		reference_doctype=TECHNICAL_EVALUATION_DOCTYPE,
 		reference_name=doc.name,
 		now=False,
+	)
+
+
+def notify_final_approvers(doc):
+	recipients = [row.user for row in (doc.get("final_approvers") or []) if row.user]
+	if not recipients:
+		return
+	frappe.sendmail(
+		recipients=recipients,
+		subject=_("Final technical approval requested: {0} ({1})").format(
+			doc.rfq_title or doc.request_for_quotation,
+			doc.name,
+		),
+		message=_get_final_approver_email_message(doc),
+		reference_doctype=TECHNICAL_EVALUATION_DOCTYPE,
+		reference_name=doc.name,
+		now=False,
+	)
+
+
+def _get_final_approver_email_message(doc):
+	evaluation_url = get_url_to_form(TECHNICAL_EVALUATION_DOCTYPE, doc.name)
+	rfq_url = get_url_to_form("Request for Quotation", doc.request_for_quotation)
+	return """
+		<p>{greeting}</p>
+		<p>{intro}</p>
+		<p>
+			<a href="{evaluation_url}" style="background:#0f62fe;border-radius:4px;color:#fff;display:inline-block;font-weight:600;padding:10px 14px;text-decoration:none;">
+				{open_approval}
+			</a>
+		</p>
+		<table style="border-collapse:collapse;margin:16px 0;width:100%;">
+			<tbody>
+				{detail_rows}
+			</tbody>
+		</table>
+		<p>{instruction}</p>
+	""".format(
+		greeting=_("Hello,"),
+		intro=_("A technical evaluation has been sent for final approval."),
+		evaluation_url=escape_html(evaluation_url),
+		open_approval=_("Open Technical Final Approval"),
+		detail_rows=_get_evaluator_email_detail_rows(
+			[
+				(_("Evaluation"), escape_html(doc.name)),
+				(_("RFQ"), '<a href="{0}">{1}</a>'.format(escape_html(rfq_url), escape_html(doc.request_for_quotation))),
+				(_("Title"), escape_html(doc.rfq_title or doc.request_for_quotation)),
+				(_("Evaluator"), escape_html(doc.get("assigned_evaluator") or "")),
+				(_("Threshold"), "{0}%".format(flt(doc.technical_evaluation_threshold))),
+			]
+		),
+		instruction=_("Review the evaluator scores and remarks, then approve or reject the technical evaluation. Commercial bids remain sealed until all final technical approvals are complete."),
 	)
 
 
@@ -544,7 +629,8 @@ def _validate_workflow_transition(doc):
 	if not old or old.workflow_state == doc.workflow_state:
 		return
 	if doc.workflow_state == "Pending Final Approval":
-		_validate_evaluator_can_complete(doc)
+		if not doc.flags.allow_final_approval_send:
+			frappe.throw(_("Use Send for Approval from the RFQ to request final technical approval."))
 		_validate_scores(doc)
 		doc.submitted_by = doc.submitted_by or frappe.session.user
 		doc.submitted_on = doc.submitted_on or now_datetime()
@@ -649,6 +735,40 @@ def _get_active_evaluations(rfq_name):
 		fields=["name", "assigned_evaluator", "workflow_state", "technical_evaluation_threshold", "modified"],
 		order_by="modified desc",
 	)
+
+
+def _get_pending_final_approval_for_approver(rfq_name, approver):
+	if not approver:
+		return None
+	rows = frappe.db.sql(
+		"""
+		SELECT vte.name
+		FROM `tabVendor Technical Evaluation` vte
+		INNER JOIN `tabVendor Technical Evaluation Approver` approver
+			ON approver.parent = vte.name
+		WHERE vte.request_for_quotation = %(rfq_name)s
+		  AND vte.workflow_state = 'Pending Final Approval'
+		  AND approver.user = %(approver)s
+		ORDER BY vte.modified desc
+		LIMIT 1
+		""",
+		{"rfq_name": rfq_name, "approver": approver},
+		as_dict=True,
+	)
+	return rows[0].name if rows else None
+
+
+def _can_send_to_final_approval(rfq_name, evaluations):
+	if not evaluations or not _can_send_for_evaluation(rfq_name):
+		return False
+	states = {row.workflow_state for row in evaluations}
+	if states == {"Approved"}:
+		return False
+	return bool(states.intersection({"Draft", "Rejected"}))
+
+
+def _can_open_commercial_bid(evaluations):
+	return bool(evaluations) and all(row.workflow_state == "Approved" for row in evaluations)
 
 
 def _normalize_user_list(value):

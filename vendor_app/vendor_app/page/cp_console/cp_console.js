@@ -255,6 +255,7 @@ class CPConsole {
 		});
 		this.wrapper.on("click", ".cp-console-open-bid", (event) => this.handle_open_bid_action(event));
 		this.wrapper.on("click", "[data-rfq-evaluation]", (event) => this.handle_rfq_evaluation_action($(event.currentTarget).data("rfq-evaluation")));
+		this.wrapper.on("click", "[data-rfq-final-approval]", (event) => this.handle_rfq_final_approval_action($(event.currentTarget).data("rfq-final-approval")));
 		this.wrapper.on("click", "[data-requisition-approve]", (event) => this.approve_requisition($(event.currentTarget).data("requisition-approve")));
 		this.wrapper.on("click", "[data-requisition-return]", (event) => this.return_requisition($(event.currentTarget).data("requisition-return")));
 		this.wrapper.on("click", "[data-vendor-registration-accept]", (event) => this.accept_vendor_registration_requirements($(event.currentTarget).data("vendor-registration-accept")));
@@ -967,6 +968,12 @@ class CPConsole {
 		const actions = [];
 		if (row.my_technical_evaluation) {
 			actions.push(`<button class="btn btn-xs btn-default" data-form-modal="Vendor Technical Evaluation" data-name="${this.escape(row.my_technical_evaluation)}">${__("Open My Evaluation")}</button>`);
+		}
+		if (row.can_send_technical_final_approval) {
+			actions.push(`<button class="btn btn-xs btn-primary" data-rfq-final-approval="${this.escape(row.name)}">${__("Send for Approval")}</button>`);
+		}
+		if (row.my_final_approval_evaluation) {
+			actions.push(`<button class="btn btn-xs btn-primary" data-form-modal="Vendor Technical Evaluation" data-name="${this.escape(row.my_final_approval_evaluation)}">${__("Technical Final Approval")}</button>`);
 		}
 		if ((row.bid_status_label || "").startsWith("Technical Opened") && !(row.technical_evaluation_count || 0)) {
 			actions.push(`<button class="btn btn-xs btn-primary" data-rfq-evaluation="${this.escape(row.name)}">${__("Send for Evaluation")}</button>`);
@@ -1894,8 +1901,17 @@ class CPConsole {
 		if (!["technical", "commercial"].includes(stage)) {
 			return this.status_pill(this.opening_action_label(item.opening_action), "blue");
 		}
+		if (stage === "commercial" && !this.is_technical_final_approved(rfq)) {
+			return this.status_pill(__("Technical Approval Pending"), "orange");
+		}
 		const label = stage === "technical" ? __("Open Technical Bid") : __("Open Commercial Bid");
 		return `<button class="btn btn-xs btn-primary cp-console-open-bid" type="button" data-rfq="${this.escape(rfq.name)}" data-stage="${this.escape(stage)}" data-todo="${this.escape(item.todo_name)}">${this.escape(label)}</button>`;
+	}
+
+	is_technical_final_approved(rfq) {
+		if (!rfq || !(rfq.technical_evaluation_count || 0)) return false;
+		const states = rfq.technical_evaluation_states || [];
+		return states.length === 1 && states[0] === "Approved";
 	}
 
 	open_task_modal(name) {
@@ -1969,16 +1985,20 @@ class CPConsole {
 	}
 
 	can_show_commercial_quotations(rfq) {
-		return (rfq.bid_status_label || "").startsWith("Commercial Opened");
+		return (rfq.bid_status_label || "").startsWith("Commercial Opened") && this.is_technical_final_approved(rfq);
 	}
 
 	can_show_quotation_total(row) {
+		if (row.request_for_quotation && !row.can_show_commercial_bid) return false;
 		return (row.submission_status || row.status) === "Open";
 	}
 
 	get_sealed_reason(rfq, progress) {
 		const status = rfq.bid_status_label || "";
 		const progressText = progress ? this.get_committee_progress_text(progress) : "";
+		if (status.startsWith("Commercial Opened") && !this.is_technical_final_approved(rfq)) {
+			return __("Commercial bids were opened, but final technical approval is still pending. Commercial quotation details remain hidden until all technical evaluations are approved.");
+		}
 		if (!this.is_due(rfq)) {
 			const closing = `${rfq.closing_date || ""} ${rfq.closing_time || ""}`.trim();
 			return __("The RFQ closing date/time has not been reached yet. Commercial quotation details remain hidden until after {0} and the required committee opening is completed.", [closing || __("the closing time")]);
@@ -2530,6 +2550,22 @@ class CPConsole {
 			.find("[data-evaluator-user]:checked")
 			.map((index, element) => $(element).data("evaluator-user"))
 			.get();
+	}
+
+	handle_rfq_final_approval_action(rfqName) {
+		if (!rfqName) return;
+		frappe.confirm(__("Send completed technical evaluations for final approval? Evaluators will no longer revise scores unless an approver rejects the evaluation."), () => {
+			frappe.call({
+				method: "vendor_app.api.technical_evaluation.send_to_final_approval",
+				args: { rfq_name: rfqName },
+				freeze: true,
+				freeze_message: __("Sending for final technical approval"),
+				callback: () => {
+					frappe.show_alert({ message: __("Technical evaluation sent for final approval."), indicator: "green" });
+					this.refresh();
+				},
+			});
+		});
 	}
 
 	handle_open_bid_action(event, dialog) {

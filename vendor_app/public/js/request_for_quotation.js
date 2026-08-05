@@ -293,19 +293,46 @@ function add_technical_evaluation_button(frm) {
 		args: { rfq_name: frm.doc.name },
 		callback(r) {
 			const context = r.message || {};
-			if (!context.existing_evaluation && !context.can_send) return;
-			const label = context.existing_evaluation ? __("Open My Evaluation") : __("Send for Evaluation");
-			frm.add_custom_button(label, () => handle_technical_evaluation_action(frm, context), __("Technical Evaluation"));
+			suppress_commercial_open_button_until_approved(frm, context);
+			if (context.existing_evaluation) {
+				frm.add_custom_button(__("Open My Evaluation"), () => {
+					frappe.set_route("Form", "Vendor Technical Evaluation", context.existing_evaluation);
+				}, __("Technical Evaluation"));
+			}
+			if (context.can_send_final_approval) {
+				frm.add_custom_button(__("Send for Approval"), () => send_rfq_to_final_approval(frm), __("Technical Evaluation"));
+			}
+			if (context.pending_final_approval_evaluation) {
+				frm.add_custom_button(__("Technical Final Approval"), () => {
+					frappe.set_route("Form", "Vendor Technical Evaluation", context.pending_final_approval_evaluation);
+				}, __("Technical Evaluation"));
+			}
+			if (context.can_send) {
+				frm.add_custom_button(__("Send for Evaluation"), () => open_send_for_evaluation_dialog(frm, context), __("Technical Evaluation"));
+			}
 		},
 	});
 }
 
-function handle_technical_evaluation_action(frm, context) {
-	if (context.existing_evaluation) {
-		frappe.set_route("Form", "Vendor Technical Evaluation", context.existing_evaluation);
-		return;
-	}
-	open_send_for_evaluation_dialog(frm, context);
+function suppress_commercial_open_button_until_approved(frm, context) {
+	if (context.can_open_commercial_bid) return;
+	[0, 300, 800].forEach((delay) => {
+		setTimeout(() => frm.remove_custom_button(__("Open Commercial Bids")), delay);
+	});
+}
+
+function send_rfq_to_final_approval(frm) {
+	frappe.confirm(__("Send completed technical evaluations for final approval? Evaluators will no longer revise scores unless an approver rejects the evaluation."), () => {
+		frappe.call({
+			method: "vendor_app.api.technical_evaluation.send_to_final_approval",
+			args: { rfq_name: frm.doc.name },
+			freeze: true,
+			freeze_message: __("Sending for final technical approval"),
+			callback() {
+				frm.reload_doc();
+			},
+		});
+	});
 }
 
 function open_send_for_evaluation_dialog(frm, context) {
