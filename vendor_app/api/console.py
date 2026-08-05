@@ -1361,7 +1361,7 @@ def _get_recent_rfqs(company=None):
     rows = [row for row in rows if frappe.has_permission("Request for Quotation", "read", row.name)]
     status_map = _get_bid_statuses([row.name for row in rows])
     supplier_counts = _get_supplier_counts([row.name for row in rows])
-    evaluation_map = _get_technical_evaluations_by_rfq([row.name for row in rows])
+    evaluation_map = {}
 
     for row in rows:
         status = status_map.get(row.name) or {}
@@ -2073,7 +2073,7 @@ def _get_supplier_counts(rfq_names):
 def _get_technical_evaluations_by_rfq(rfq_names):
     if not rfq_names or not frappe.db.exists("DocType", "Vendor Technical Evaluation"):
         return {}
-    from vendor_app.api.technical_evaluation import _can_send_for_evaluation
+    from vendor_app.api.technical_evaluation import _can_send_for_evaluation, _can_send_to_final_approval
 
     rows = frappe.db.get_all(
         "Vendor Technical Evaluation",
@@ -2109,15 +2109,14 @@ def _get_technical_evaluations_by_rfq(rfq_names):
         item["count"] += 1
         item["states"].append(row.workflow_state)
         item["evaluators"].append(row.assigned_evaluator)
-        if row.assigned_evaluator == frappe.session.user:
+        if row.assigned_evaluator == frappe.session.user and row.workflow_state != "Approved":
             item["my_evaluation"] = row.name
     for rfq_name, item in by_rfq.items():
         item["states"] = sorted(set(item["states"]))
         item["evaluator_names"] = _get_user_display_names(item["evaluators"])
         item["my_final_approval_evaluation"] = pending_approval_by_rfq.get(rfq_name)
-        item["can_send_final_approval"] = int(
-            bool(set(item["states"]).intersection({"Draft", "Rejected"})) and _can_send_for_evaluation(rfq_name)
-        )
+        evaluation_rows = [row for row in rows if row.request_for_quotation == rfq_name]
+        item["can_send_final_approval"] = int(_can_send_to_final_approval(rfq_name, evaluation_rows))
         item["can_open_commercial_bid"] = int(bool(item["states"]) and item["states"] == ["Approved"])
     return by_rfq
 

@@ -9,6 +9,7 @@ TECHNICAL_EVALUATION_DOCTYPE = "Vendor Technical Evaluation"
 TECHNICAL_OPENED = "Technical Opened"
 COMMERCIAL_OPENED = "Open"
 TECHNICAL_FAILED = "Technical Failed"
+EVALUATION_SUBMITTED = "Evaluation Submitted"
 EVALUATOR_ROLE = "Vendor Technical Evaluator"
 FINAL_APPROVAL_TODO_PREFIX = "Complete final technical approval for evaluation"
 
@@ -19,8 +20,10 @@ def get_evaluation_dispatch_context(rfq_name):
 		frappe.throw(_("You do not have permission to view this RFQ."), frappe.PermissionError)
 
 	stage = _get_opening_stage(rfq_name)
-	current_user_evaluation = _get_existing_evaluation_for_evaluator(rfq_name, frappe.session.user)
 	active_evaluations = _get_active_evaluations(rfq_name)
+	current_user_evaluation = _get_existing_evaluation_for_evaluator(rfq_name, frappe.session.user)
+	if _can_open_commercial_bid(active_evaluations):
+		current_user_evaluation = None
 	threshold = _get_summary_threshold(rfq_name, active_evaluations)
 	pending_final_approval = _get_pending_final_approval_for_approver(rfq_name, frappe.session.user)
 	return {
@@ -132,7 +135,7 @@ def get_evaluation_summary(rfq_name):
 				None,
 			)
 			score = flt(result.score) if result else None
-			should_count = doc.workflow_state in ("Pending Final Approval", "Approved") and result and result.score not in (None, "")
+			should_count = doc.workflow_state in (EVALUATION_SUBMITTED, "Pending Final Approval", "Approved") and result and result.score not in (None, "")
 			if should_count:
 				average_scores.append(score)
 			scores.append(
@@ -237,7 +240,7 @@ def get_or_create_for_rfq(rfq_name):
 
 @frappe.whitelist()
 def send_to_final_approval(rfq_name):
-	if not _can_send_for_evaluation(rfq_name):
+	if not _can_manage_final_approval_request(rfq_name):
 		frappe.throw(_("You do not have permission to send this RFQ for final technical approval."), frappe.PermissionError)
 
 	evaluations = _get_active_evaluations(rfq_name)
@@ -245,19 +248,30 @@ def send_to_final_approval(rfq_name):
 		frappe.throw(_("Send this RFQ for technical evaluation before requesting final technical approval."))
 
 	docs = [frappe.get_doc(TECHNICAL_EVALUATION_DOCTYPE, row.name) for row in evaluations]
+	incomplete_docs = []
 	ready_docs = []
 	for doc in docs:
 		if doc.workflow_state == "Approved":
 			continue
 		if doc.workflow_state == "Pending Final Approval":
 			continue
-		if doc.workflow_state not in ("Draft", "Rejected"):
+		if doc.workflow_state not in ("Draft", EVALUATION_SUBMITTED, "Rejected"):
 			frappe.throw(_("Technical evaluation {0} is not ready for final approval.").format(doc.name))
+		if not doc.get("submitted_on"):
+			incomplete_docs.append(doc.name)
+			continue
 		_validate_scores(doc)
 		ready_docs.append(doc)
 
+	if incomplete_docs:
+		frappe.throw(
+			_("Complete and submit all assigned technical evaluations before sending for final approval: {0}.").format(
+				", ".join(incomplete_docs)
+			)
+		)
+
 	if not ready_docs:
-		frappe.throw(_("There are no draft technical evaluations ready to send for final approval."))
+		frappe.throw(_("There are no completed technical evaluations ready to send for final approval."))
 
 	for doc in ready_docs:
 		doc.workflow_state = "Pending Final Approval"
@@ -279,7 +293,19 @@ def send_to_final_approval(rfq_name):
 
 @frappe.whitelist()
 def submit_evaluation(evaluation, remarks=None):
-	frappe.throw(_("Use Send for Approval from the RFQ after evaluator scores are ready."))
+	doc = _get_evaluation_doc(evaluation, "write")
+	if doc.workflow_state in ("Pending Final Approval", "Approved"):
+		frappe.throw(_("This technical evaluation has already been sent for final approval."))
+	_validate_evaluator_can_complete(doc)
+	_validate_scores(doc)
+	doc.submitted_by = frappe.session.user
+	doc.submitted_on = now_datetime()
+	if remarks:
+		doc.approval_remarks = remarks
+	doc.workflow_state = EVALUATION_SUBMITTED
+	doc.save(ignore_permissions=True)
+	frappe.db.commit()
+	return {"name": doc.name, "workflow_state": doc.workflow_state, "submitted_on": doc.submitted_on}
 
 
 @frappe.whitelist()
@@ -681,7 +707,12 @@ def _validate_workflow_transition(doc):
 	old = doc.get_doc_before_save()
 	if not old or old.workflow_state == doc.workflow_state:
 		return
-	if doc.workflow_state == "Pending Final Approval":
+	if doc.workflow_state == EVALUATION_SUBMITTED:
+		_validate_evaluator_can_complete(doc)
+		_validate_scores(doc)
+		doc.submitted_by = frappe.session.user
+		doc.submitted_on = now_datetime()
+	elif doc.workflow_state == "Pending Final Approval":
 		if not doc.flags.allow_final_approval_send:
 			frappe.throw(_("Use Send for Approval from the RFQ to request final technical approval."))
 		_validate_scores(doc)
@@ -785,7 +816,7 @@ def _get_active_evaluations(rfq_name):
 			"workflow_state": ["!=", "Rejected"],
 			"assigned_evaluator": ["is", "set"],
 		},
-		fields=["name", "assigned_evaluator", "workflow_state", "technical_evaluation_threshold", "modified"],
+		fields=["name", "assigned_evaluator", "workflow_state", "technical_evaluation_threshold", "submitted_on", "modified"],
 		order_by="modified desc",
 	)
 
@@ -819,12 +850,16 @@ def _get_pending_final_approval_names_for_approver(rfq_name, approver, limit=Non
 
 
 def _can_send_to_final_approval(rfq_name, evaluations):
-	if not evaluations or not _can_send_for_evaluation(rfq_name):
+	if not evaluations or not _can_manage_final_approval_request(rfq_name):
 		return False
-	states = {row.workflow_state for row in evaluations}
-	if states == {"Approved"}:
+	if all(row.workflow_state == "Approved" for row in evaluations):
 		return False
-	return bool(states.intersection({"Draft", "Rejected"}))
+	if any(row.workflow_state == "Pending Final Approval" for row in evaluations):
+		return False
+	ready_rows = [row for row in evaluations if row.workflow_state in {"Draft", EVALUATION_SUBMITTED, "Rejected"}]
+	if not ready_rows:
+		return False
+	return all(row.get("submitted_on") for row in evaluations if row.workflow_state != "Approved")
 
 
 def _can_open_commercial_bid(evaluations):
@@ -861,6 +896,15 @@ def _get_committee_user_members(committee):
 		if user and frappe.db.exists("User", {"name": user, "enabled": 1}):
 			users.append(user)
 	return users
+
+
+def _can_manage_final_approval_request(rfq_name):
+	if frappe.has_permission("Request for Quotation", "write", rfq_name):
+		return True
+	committee = frappe.db.get_value("Request for Quotation", rfq_name, "committee")
+	if committee and frappe.session.user in _get_committee_user_members(committee):
+		return True
+	return _can_send_for_evaluation(rfq_name)
 
 
 def _can_send_for_evaluation(rfq_name):

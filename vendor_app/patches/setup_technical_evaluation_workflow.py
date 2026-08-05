@@ -47,6 +47,7 @@ def ensure_workflow_actions():
 def ensure_workflow_states():
 	states = (
 		("Draft", "Primary"),
+		("Evaluation Submitted", "Info"),
 		("Pending Final Approval", "Warning"),
 		("Approved", "Success"),
 		("Rejected", "Danger"),
@@ -173,7 +174,7 @@ def ensure_evaluation_doctype():
 			"allow_import": 1,
 			"track_changes": 1,
 			"fields": [
-				{"fieldname": "workflow_state", "fieldtype": "Select", "label": "Workflow State", "options": "Draft\nPending Final Approval\nApproved\nRejected", "default": "Draft", "read_only": 1, "in_list_view": 1, "in_standard_filter": 1},
+				{"fieldname": "workflow_state", "fieldtype": "Select", "label": "Workflow State", "options": "Draft\nEvaluation Submitted\nPending Final Approval\nApproved\nRejected", "default": "Draft", "read_only": 1, "in_list_view": 1, "in_standard_filter": 1},
 				{"fieldname": "request_for_quotation", "fieldtype": "Link", "options": "Request for Quotation", "label": "Request for Quotation", "reqd": 1, "in_list_view": 1, "in_standard_filter": 1},
 				{"fieldname": "rfq_title", "fieldtype": "Data", "label": "RFQ Title", "read_only": 1},
 				{"fieldname": "company", "fieldtype": "Link", "options": "Company", "label": "Company", "read_only": 1, "in_standard_filter": 1},
@@ -209,6 +210,11 @@ def ensure_evaluation_fields():
 	doc = frappe.get_doc("DocType", "Vendor Technical Evaluation")
 	doc.autoname = "VTE-.YYYY.-.#####"
 	existing = {row.fieldname: row for row in doc.fields}
+	workflow_state_options = "Draft\nEvaluation Submitted\nPending Final Approval\nApproved\nRejected"
+	if "workflow_state" in existing:
+		existing["workflow_state"].options = workflow_state_options
+		existing["workflow_state"].default = "Draft"
+		existing["workflow_state"].read_only = 1
 	if "technical_evaluation_threshold" in existing:
 		existing["technical_evaluation_threshold"].read_only = 1
 	_add_field_if_missing(
@@ -368,12 +374,14 @@ def setup_workflow():
 	workflow.is_active = 1
 	workflow.send_email_alert = 0
 	workflow.append("states", {"state": "Draft", "doc_status": 0, "allow_edit": EVALUATOR_ROLE})
+	workflow.append("states", {"state": "Evaluation Submitted", "doc_status": 0, "allow_edit": EVALUATOR_ROLE})
 	workflow.append("states", {"state": "Pending Final Approval", "doc_status": 0, "allow_edit": APPROVER_ROLE})
 	workflow.append("states", {"state": "Approved", "doc_status": 0, "allow_edit": "System Manager"})
 	workflow.append("states", {"state": "Rejected", "doc_status": 0, "allow_edit": EVALUATOR_ROLE})
-	workflow.append("transitions", {"state": "Draft", "action": "Submit Evaluation", "next_state": "Pending Final Approval", "allowed": EVALUATOR_ROLE, "allow_self_approval": 1})
-	workflow.append("transitions", {"state": "Rejected", "action": "Submit Evaluation", "next_state": "Pending Final Approval", "allowed": EVALUATOR_ROLE, "allow_self_approval": 1})
+	workflow.append("transitions", {"state": "Draft", "action": "Submit Evaluation", "next_state": "Evaluation Submitted", "allowed": EVALUATOR_ROLE, "allow_self_approval": 1})
+	workflow.append("transitions", {"state": "Rejected", "action": "Submit Evaluation", "next_state": "Evaluation Submitted", "allowed": EVALUATOR_ROLE, "allow_self_approval": 1})
+	workflow.append("transitions", {"state": "Evaluation Submitted", "action": "Revise", "next_state": "Draft", "allowed": EVALUATOR_ROLE, "allow_self_approval": 1})
 	workflow.append("transitions", {"state": "Pending Final Approval", "action": "Approve", "next_state": "Approved", "allowed": APPROVER_ROLE, "allow_self_approval": 1})
 	workflow.append("transitions", {"state": "Pending Final Approval", "action": "Reject", "next_state": "Rejected", "allowed": APPROVER_ROLE, "allow_self_approval": 1})
-	workflow.append("transitions", {"state": "Pending Final Approval", "action": "Revise", "next_state": "Draft", "allowed": EVALUATOR_ROLE, "allow_self_approval": 1})
+	workflow.append("transitions", {"state": "Rejected", "action": "Revise", "next_state": "Draft", "allowed": EVALUATOR_ROLE, "allow_self_approval": 1})
 	workflow.save(ignore_permissions=True) if workflow.name else workflow.insert(ignore_permissions=True)
