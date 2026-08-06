@@ -973,13 +973,13 @@ class CPConsole {
 			actions.push(`<button class="btn btn-xs btn-default" data-form-modal="Vendor Technical Evaluation" data-name="${this.escape(row.my_technical_evaluation)}">${__("Open My Evaluation")}</button>`);
 		}
 		if (row.my_opening_todo && row.my_opening_stage === "commercial" && row.can_open_commercial_bid) {
-			actions.push(`<button class="btn btn-xs btn-primary cp-console-open-bid" data-rfq="${this.escape(row.name)}" data-stage="commercial" data-todo="${this.escape(row.my_opening_todo)}">${__("Open Commercial Bid")}</button>`);
+			actions.push(`<button class="btn btn-xs btn-success cp-console-open-bid" data-rfq="${this.escape(row.name)}" data-stage="commercial" data-todo="${this.escape(row.my_opening_todo)}">${__("Open Commercial Bid")}</button>`);
 		}
 		if (row.can_send_technical_final_approval) {
 			actions.push(`<button class="btn btn-xs btn-primary" data-rfq-final-approval="${this.escape(row.name)}">${__("Send for Approval")}</button>`);
 		}
 		if (row.my_final_approval_evaluation) {
-			actions.push(`<button class="btn btn-xs btn-primary" data-rfq-approval-review="${this.escape(row.name)}">${__("Approve Technical Evaluation")}</button>`);
+			actions.push(`<button class="btn btn-xs btn-warning" data-rfq-approval-review="${this.escape(row.name)}">${__("Approve Technical Evaluation")}</button>`);
 		}
 		if ((row.bid_status_label || "").startsWith("Technical Opened") && !(row.technical_evaluation_count || 0)) {
 			actions.push(`<button class="btn btn-xs btn-primary" data-rfq-evaluation="${this.escape(row.name)}">${__("Send for Evaluation")}</button>`);

@@ -2174,7 +2174,7 @@ def _get_technical_evaluations_by_rfq(rfq_names):
         item["count"] += 1
         item["states"].append(row.workflow_state)
         item["evaluators"].append(row.assigned_evaluator)
-        if row.assigned_evaluator == frappe.session.user and row.workflow_state != "Approved":
+        if row.assigned_evaluator == frappe.session.user:
             item["my_evaluation"] = row.name
     for rfq_name, item in by_rfq.items():
         item["states"] = sorted(set(item["states"]))

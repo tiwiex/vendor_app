@@ -22,8 +22,6 @@ def get_evaluation_dispatch_context(rfq_name):
 	stage = _get_opening_stage(rfq_name)
 	active_evaluations = _get_active_evaluations(rfq_name)
 	current_user_evaluation = _get_existing_evaluation_for_evaluator(rfq_name, frappe.session.user)
-	if _can_open_commercial_bid(active_evaluations):
-		current_user_evaluation = None
 	threshold = _get_summary_threshold(rfq_name, active_evaluations)
 	pending_final_approval = _get_pending_final_approval_for_approver(rfq_name, frappe.session.user)
 	return {
@@ -723,6 +721,12 @@ def _validate_workflow_transition(doc):
 		_validate_scores(doc)
 		doc.submitted_by = frappe.session.user
 		doc.submitted_on = now_datetime()
+	elif doc.workflow_state == "Draft":
+		if old.workflow_state == "Pending Final Approval":
+			_validate_evaluator_can_complete(doc)
+			doc.approved_by = None
+			doc.approved_on = None
+			close_final_approval_todos(doc.name)
 	elif doc.workflow_state == "Pending Final Approval":
 		if not doc.flags.allow_final_approval_send:
 			frappe.throw(_("Use Send for Approval from the RFQ to request final technical approval."))
