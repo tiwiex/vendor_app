@@ -12,6 +12,7 @@ TECHNICAL_FAILED = "Technical Failed"
 EVALUATION_SUBMITTED = "Evaluation Submitted"
 EVALUATOR_ROLE = "Vendor Technical Evaluator"
 FINAL_APPROVAL_TODO_PREFIX = "Complete final technical approval for evaluation"
+QUOTATION_ONLY_MODE = "Quotation Only"
 
 
 @frappe.whitelist()
@@ -19,21 +20,25 @@ def get_evaluation_dispatch_context(rfq_name):
 	if not frappe.has_permission("Request for Quotation", "read", rfq_name):
 		frappe.throw(_("You do not have permission to view this RFQ."), frappe.PermissionError)
 
+	request_mode = _get_rfq_request_mode(rfq_name)
 	stage = _get_opening_stage(rfq_name)
 	active_evaluations = _get_active_evaluations(rfq_name)
 	current_user_evaluation = _get_existing_evaluation_for_evaluator(rfq_name, frappe.session.user)
 	threshold = _get_summary_threshold(rfq_name, active_evaluations)
 	pending_final_approval = _get_pending_final_approval_for_approver(rfq_name, frappe.session.user)
+	technical_enabled = request_mode != QUOTATION_ONLY_MODE
 	return {
 		"rfq_name": rfq_name,
+		"request_mode": request_mode,
 		"threshold": flt(threshold),
 		"opening_stage": stage,
-		"can_send": stage == "commercial" and not active_evaluations and _can_send_for_evaluation(rfq_name),
-		"can_send_final_approval": _can_send_to_final_approval(rfq_name, active_evaluations),
-		"can_open_commercial_bid": _can_open_commercial_bid(active_evaluations),
-		"existing_evaluation": current_user_evaluation,
-		"current_user_evaluation": current_user_evaluation,
-		"pending_final_approval_evaluation": pending_final_approval,
+		"technical_enabled": int(technical_enabled),
+		"can_send": technical_enabled and stage == "commercial" and not active_evaluations and _can_send_for_evaluation(rfq_name),
+		"can_send_final_approval": technical_enabled and _can_send_to_final_approval(rfq_name, active_evaluations),
+		"can_open_commercial_bid": technical_enabled and _can_open_commercial_bid(active_evaluations),
+		"existing_evaluation": current_user_evaluation if technical_enabled else None,
+		"current_user_evaluation": current_user_evaluation if technical_enabled else None,
+		"pending_final_approval_evaluation": pending_final_approval if technical_enabled else None,
 		"existing_evaluations": active_evaluations,
 		"evaluators": get_technical_evaluator_users(),
 		"final_approval_committees": get_final_approval_committees(),
@@ -62,6 +67,7 @@ def get_technical_evaluator_users():
 
 @frappe.whitelist()
 def send_for_evaluation(rfq_name, evaluators, threshold=None):
+	_validate_rfq_supports_technical_evaluation(rfq_name)
 	if not _can_send_for_evaluation(rfq_name):
 		frappe.throw(_("You do not have permission to send this RFQ for evaluation."), frappe.PermissionError)
 	if _get_opening_stage(rfq_name) != "commercial":
@@ -78,6 +84,7 @@ def send_for_evaluation(rfq_name, evaluators, threshold=None):
 
 @frappe.whitelist()
 def send_for_evaluation_with_committee(rfq_name, evaluators, threshold=None, final_approval_committee=None):
+	_validate_rfq_supports_technical_evaluation(rfq_name)
 	if not _can_send_for_evaluation(rfq_name):
 		frappe.throw(_("You do not have permission to send this RFQ for evaluation."), frappe.PermissionError)
 	if _get_opening_stage(rfq_name) != "commercial":
@@ -239,6 +246,7 @@ def get_or_create_for_rfq(rfq_name):
 
 @frappe.whitelist()
 def send_to_final_approval(rfq_name):
+	_validate_rfq_supports_technical_evaluation(rfq_name)
 	if not _can_manage_final_approval_request(rfq_name):
 		frappe.throw(_("You do not have permission to send this RFQ for final technical approval."), frappe.PermissionError)
 
@@ -361,6 +369,7 @@ def get_approved_evaluation(rfq_name):
 
 
 def apply_approved_results_for_commercial_opening(rfq_name):
+	_validate_rfq_supports_technical_evaluation(rfq_name)
 	evaluations = _get_active_evaluations(rfq_name)
 	if not evaluations:
 		threshold = frappe.db.get_value("Request for Quotation", rfq_name, "technical_evaluation_threshold") or 60
@@ -988,6 +997,19 @@ def _get_summary_threshold(rfq_name, evaluations):
 	if evaluations:
 		return flt(evaluations[0].technical_evaluation_threshold)
 	return flt(frappe.db.get_value("Request for Quotation", rfq_name, "technical_evaluation_threshold") or 60)
+
+
+def _get_rfq_request_mode(rfq_name):
+	if frappe.db.has_column("Request for Quotation", "rfq_request_mode"):
+		return (frappe.db.get_value("Request for Quotation", rfq_name, "rfq_request_mode") or "").strip()
+	return ""
+
+
+def _validate_rfq_supports_technical_evaluation(rfq_name):
+	if _get_rfq_request_mode(rfq_name) == QUOTATION_ONLY_MODE:
+		frappe.throw(
+			_("Quotation Only RFQs do not go through technical evaluation or technical final approval.")
+		)
 
 
 def _get_user_display_names(users):

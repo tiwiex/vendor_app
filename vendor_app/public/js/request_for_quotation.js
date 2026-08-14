@@ -8,12 +8,14 @@ frappe.ui.form.on("Request for Quotation", {
 	onload(frm) {
 		disable_rfq_transaction_exchange_rate_fetch(frm);
 		set_technical_evaluation_defaults(frm);
+		toggle_rfq_mode_fields(frm);
 		hide_rfq_internal_exchange_rate_fields(frm);
 		render_rfq_readable_exchange_rate(frm);
 	},
 	refresh(frm) {
 		disable_rfq_transaction_exchange_rate_fetch(frm);
 		set_technical_evaluation_defaults(frm);
+		toggle_rfq_mode_fields(frm);
 		hide_rfq_internal_exchange_rate_fields(frm);
 		setTimeout(() => {
 			hide_rfq_internal_exchange_rate_fields(frm);
@@ -43,6 +45,12 @@ frappe.ui.form.on("Request for Quotation", {
 			__("Tools")
 		);
 
+		frm.add_custom_button(
+			__("Extend Submission Deadline"),
+			() => open_rfq_deadline_extension_dialog(frm),
+			__("Tools")
+		);
+
 		add_technical_evaluation_button(frm);
 	},
 	company(frm) {
@@ -61,6 +69,9 @@ frappe.ui.form.on("Request for Quotation", {
 		hide_rfq_internal_exchange_rate_fields(frm);
 		render_rfq_readable_exchange_rate(frm);
 	},
+	rfq_request_mode(frm) {
+		toggle_rfq_mode_fields(frm);
+	},
 });
 
 function disable_rfq_transaction_exchange_rate_fetch(frm) {
@@ -77,6 +88,24 @@ function set_technical_evaluation_defaults(frm) {
 	}
 	if (frm.fields_dict.plc_conversion_rate && !frm.doc.plc_conversion_rate) {
 		set_rfq_doc_value_without_dirtying(frm, "plc_conversion_rate", frm.doc.conversion_rate || 1.0);
+	}
+}
+
+function get_rfq_request_mode(frm) {
+	return (frm.doc.rfq_request_mode || "").trim();
+}
+
+function is_quotation_only_mode(frm) {
+	return get_rfq_request_mode(frm) === "Quotation Only";
+}
+
+function toggle_rfq_mode_fields(frm) {
+	const quotation_only = is_quotation_only_mode(frm);
+	if (frm.fields_dict.technical_evaluation_threshold) {
+		frm.set_df_property("technical_evaluation_threshold", "hidden", quotation_only ? 1 : 0);
+	}
+	if (frm.fields_dict.technical_evaluation_section) {
+		frm.set_df_property("technical_evaluation_section", "hidden", quotation_only ? 1 : 0);
 	}
 }
 
@@ -288,6 +317,9 @@ function fetch_rfq_readable_exchange_rate(frm, company_currency) {
 }
 
 function add_technical_evaluation_button(frm) {
+	if (is_quotation_only_mode(frm)) {
+		return;
+	}
 	frappe.call({
 		method: "vendor_app.api.technical_evaluation.get_evaluation_dispatch_context",
 		args: { rfq_name: frm.doc.name },
@@ -312,6 +344,58 @@ function add_technical_evaluation_button(frm) {
 			}
 		},
 	});
+}
+
+function open_rfq_deadline_extension_dialog(frm) {
+	const dialog = new frappe.ui.Dialog({
+		title: __("Extend Submission Deadline"),
+		fields: [
+			{
+				fieldname: "closing_date",
+				fieldtype: "Date",
+				label: __("New Closing Date"),
+				reqd: 1,
+				default: frm.doc.closing_date || frappe.datetime.get_today(),
+			},
+			{
+				fieldname: "closing_time",
+				fieldtype: "Time",
+				label: __("New Closing Time"),
+				reqd: 1,
+				default: frm.doc.closing_time || "23:59:59",
+			},
+			{
+				fieldname: "reason",
+				fieldtype: "Small Text",
+				label: __("Reason for Extension"),
+				reqd: 1,
+				description: __("This is written to the RFQ timeline for auditability."),
+			},
+		],
+		primary_action_label: __("Update Deadline"),
+		primary_action(values) {
+			frappe.call({
+				method: "vendor_app.api.rfq.extend_rfq_deadline",
+				args: {
+					rfq_name: frm.doc.name,
+					closing_date: values.closing_date,
+					closing_time: values.closing_time,
+					reason: values.reason,
+				},
+				freeze: true,
+				freeze_message: __("Updating RFQ submission deadline"),
+				callback() {
+					dialog.hide();
+					frappe.show_alert({
+						message: __("RFQ submission deadline updated"),
+						indicator: "green",
+					});
+					frm.reload_doc();
+				},
+			});
+		},
+	});
+	dialog.show();
 }
 
 function suppress_commercial_open_button_until_approved(frm, context) {

@@ -42,6 +42,7 @@ fixtures = [
 				"Supplier Quotation-technical_bid_docs",
 				"Supplier Quotation-commercial_bid_docs",
 				"Request for Quotation-currency",
+				"Request for Quotation-rfq_request_mode",
 				"Request for Quotation-rfq_readable_exchange_rate",
 				"Request for Quotation-conversion_rate",
 				"Request for Quotation-plc_conversion_rate",

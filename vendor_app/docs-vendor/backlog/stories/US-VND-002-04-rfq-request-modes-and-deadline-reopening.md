@@ -5,7 +5,7 @@
 - Story ID: `US-VND-002-04`
 - Title: Add RFQ request modes and controlled deadline reopening
 - Epic: `EPIC-VND-002`
-- State: Proposed
+- State: In Progress
 
 ## Story statement
 
@@ -58,5 +58,5 @@
 ## Completion evidence
 
 - Pull request:
-- Verification summary:
-- Follow-up work:
+- Verification summary: RFQ mode field, deadline submit validation, controlled deadline extension API, and quotation-only technical-evaluation suppression implemented; migrate/build and manual flow verification pending.
+- Follow-up work: Confirm whether staged RFP and double-envelope need deeper opening-path divergence beyond the shared technical workflow now in place.

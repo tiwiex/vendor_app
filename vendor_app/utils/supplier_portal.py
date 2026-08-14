@@ -1,10 +1,15 @@
 # Copyright (c) 2026, Vendor App and Contributors
 # License: MIT
 
+import datetime
+
 import frappe
 from frappe import _
-from frappe.utils import flt
+from frappe.utils import flt, get_datetime, get_time, getdate, now_datetime
 from erpnext.setup.utils import get_exchange_rate
+
+
+RFQ_REQUEST_MODES = {"Quotation Only", "Staged RFP", "Double Envelope"}
 
 
 def get_suppliers_for_user(user=None):
@@ -106,8 +111,10 @@ def get_duplicate_supplier_portal_users():
 
 def validate_unique_rfq_supplier_emails(doc, method=None):
 	"""Prevent one RFQ invitation email from representing multiple suppliers."""
+	validate_rfq_request_mode(doc)
 	validate_rfq_technical_evaluation_threshold(doc)
 	apply_rfq_readable_exchange_rate(doc)
+	validate_rfq_submission_deadline(doc)
 
 	email_to_suppliers = {}
 	for row in doc.get("suppliers") or []:
@@ -136,6 +143,28 @@ def validate_rfq_technical_evaluation_threshold(doc):
 	threshold = float(threshold)
 	if threshold <= 0 or threshold > 100:
 		frappe.throw(_("Technical Evaluation Threshold must be greater than 0 and not more than 100."))
+
+
+def validate_rfq_request_mode(doc):
+	if not hasattr(doc, "rfq_request_mode"):
+		return
+	mode = (doc.rfq_request_mode or "").strip()
+	if not mode:
+		frappe.throw(_("Select an RFQ Request Mode before saving this RFQ."))
+	if mode not in RFQ_REQUEST_MODES:
+		frappe.throw(_("RFQ Request Mode must be one of: {0}.").format(", ".join(sorted(RFQ_REQUEST_MODES))))
+
+
+def validate_rfq_submission_deadline(doc):
+	if not _is_submit_action(doc):
+		return
+	closing_datetime = get_rfq_closing_datetime(doc.get("closing_date"), doc.get("closing_time"))
+	if not closing_datetime:
+		return
+	if closing_datetime <= now_datetime():
+		frappe.throw(
+			_("Closing Date and Time must be in the future before this RFQ can be submitted.")
+		)
 
 
 def apply_rfq_readable_exchange_rate(doc):
@@ -171,3 +200,20 @@ def apply_rfq_readable_exchange_rate(doc):
 		doc.conversion_rate = internal_rate
 	if hasattr(doc, "plc_conversion_rate"):
 		doc.plc_conversion_rate = internal_rate
+
+
+def get_rfq_closing_datetime(closing_date, closing_time=None):
+	if not closing_date:
+		return None
+	closing_date = getdate(closing_date)
+	if isinstance(closing_time, datetime.timedelta):
+		closing_time = (datetime.datetime.min + closing_time).time()
+	elif isinstance(closing_time, str) and closing_time.strip():
+		closing_time = get_time(closing_time)
+	elif not closing_time:
+		closing_time = datetime.time(23, 59, 59)
+	return get_datetime(datetime.datetime.combine(closing_date, closing_time))
+
+
+def _is_submit_action(doc):
+	return getattr(doc, "_action", None) == "submit" or bool(getattr(getattr(doc, "flags", None), "in_submit", False))
