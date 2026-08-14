@@ -52,3 +52,30 @@ Acceptance criteria:
 2. Final approvers can reach the right evaluation document without guessing.
 3. Commercial totals remain hidden while technical approval is still pending.
 
+### US-VND-005-04: Add evaluator workspace and threshold-adjustment controls
+
+**As a** technical evaluator or applying-department user, **I want** a dedicated evaluation workspace and controlled threshold edits during evaluation **so that** technical review is usable outside the C&P console and threshold changes remain intentional.
+
+- Requirements: CP-S1-09, CP-S2-05
+- Priority: Must
+- Dependencies: US-VND-005-01
+
+Acceptance criteria:
+
+1. Evaluator-role users can navigate to their own assigned, in-progress, and completed technical evaluations without depending on the C&P console.
+2. RFQ or evaluation threshold changes during evaluation follow a controlled path visible to authorized users only.
+3. Historical evaluation context remains understandable after a threshold adjustment.
+
+### US-VND-005-05: Enforce sequential Head of Technical and MD approval
+
+**As a** C&P officer or technical approver, **I want** final technical approval to follow Head of Technical then MD sequencing **so that** commercial opening reflects the agreed governance path.
+
+- Requirements: CP-S1-11
+- Priority: Must
+- Dependencies: US-VND-005-02, US-VND-005-03
+
+Acceptance criteria:
+
+1. Final technical approval requires Head of Technical approval before the MD approval step becomes available.
+2. Commercial progression remains blocked until both approval stages are complete.
+3. RFQ and evaluation summaries show the current stage in the sequential approval path clearly.

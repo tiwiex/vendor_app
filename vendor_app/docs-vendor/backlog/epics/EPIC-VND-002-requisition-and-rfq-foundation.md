@@ -52,3 +52,32 @@ Acceptance criteria:
 2. Readable exchange-rate entry and stored ERPNext conversion values stay synchronized.
 3. Supplier quotation drafts inherit the intended RFQ currency context consistently.
 
+### US-VND-002-04: Add RFQ request modes and controlled deadline reopening
+
+**As a** C&P officer, **I want** RFQs to support the right request mode and approved deadline shifts **so that** sourcing behavior matches the procurement method in use.
+
+- Requirements: CP-S2-01, CP-S2-02, CP-S2-04
+- Priority: Must
+- Dependencies: US-VND-002-03
+
+Acceptance criteria:
+
+1. RFQ creation distinguishes quotation-only, staged RFP, and double-envelope request modes.
+2. RFQ stage behavior changes according to the selected request mode instead of treating every request the same way.
+3. A closed RFQ can reopen only through a controlled deadline-extension path with audit visibility.
+4. RFQs cannot submit with invalid or already-expired closing or opening time combinations.
+
+### US-VND-002-05: Capture preferred suppliers and preserve source selections
+
+**As a** C&P officer, **I want** requisitions to carry preferred suppliers and source-item selections to survive refreshes **so that** RFQ preparation keeps departmental context without losing work.
+
+- Requirements: CP-S1-04, CP-S2-03
+- Priority: Must
+- Dependencies: None
+
+Acceptance criteria:
+
+1. Material Requests can capture preferred suppliers in a structured child table.
+2. Preferred-supplier context is visible when C&P prepares the downstream RFQ.
+3. Quiet source-item refresh no longer clears already-selected requisition checkboxes during RFQ preparation.
+4. Source-item persistence remains predictable when the source-item list reloads in the background.

@@ -38,3 +38,16 @@ Acceptance criteria:
 2. Active implementation work can reference requirement IDs directly.
 3. The expected verification evidence for workflow-sensitive changes is documented.
 
+### US-VND-001-03: Prepare supplier and stakeholder training pack
+
+**As a** rollout owner, **I want** role-based training and onboarding guidance for suppliers and internal stakeholders **so that** adoption does not depend on informal walkthroughs alone.
+
+- Requirements: CP-S2-06
+- Priority: Should
+- Dependencies: US-VND-001-01
+
+Acceptance criteria:
+
+1. Supplier-facing and internal stakeholder groups are identified with role-appropriate training needs.
+2. The project has a documented training pack or rollout checklist for suppliers, evaluators, approvers, and C&P operators.
+3. Training readiness is traceable as a product-delivery activity rather than left as oral follow-up.
