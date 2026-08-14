@@ -24,6 +24,8 @@
 	align-self: start;
 	position: sticky;
 	top: 12px;
+	max-height: calc(100vh - 24px);
+	overflow: auto;
 }
 
 .cp-console-brand {
@@ -78,9 +80,47 @@
 	margin-bottom: 0.35rem;
 }
 
+.cp-console-nav-tools {
+	margin-bottom: 0.8rem;
+}
+
+.cp-console-nav-search {
+	width: 100%;
+	min-height: 34px;
+	border: 1px solid rgba(255, 255, 255, 0.16);
+	background: rgba(255, 255, 255, 0.1);
+	color: #fff;
+}
+
+.cp-console-nav-search::placeholder {
+	color: rgba(255, 255, 255, 0.7);
+}
+
+.cp-console-nav-group-toggle {
+	width: 100%;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.6rem;
+	margin-bottom: 0.35rem;
+	text-align: left;
+}
+
 .cp-console-nav-items {
 	display: grid;
 	gap: 0.25rem;
+}
+
+.cp-console-nav-empty {
+	border: 1px dashed rgba(255, 255, 255, 0.2);
+	border-radius: 8px;
+	padding: 0.75rem;
+	color: rgba(255, 255, 255, 0.8);
+	font-size: 0.83rem;
 }
 
 .cp-console-nav-item {
@@ -1128,27 +1168,258 @@
 	line-height: 1.35;
 }
 
+.cp-console-story-progress {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.65rem;
+}
+
+.cp-console-story-progress-pill {
+	min-width: 140px;
+	padding: 0.7rem 0.8rem;
+	border: 1px solid var(--cp-line);
+	border-radius: 8px;
+	background: #fff;
+}
+
+.cp-console-story-progress-pill strong,
+.cp-console-story-progress-pill span {
+	display: block;
+}
+
+.cp-console-story-progress-pill strong {
+	font-size: 1.25rem;
+	line-height: 1.1;
+	margin-bottom: 0.18rem;
+}
+
+.cp-console-story-progress-pill span {
+	font-size: 0.82rem;
+	font-weight: 700;
+	color: var(--cp-muted);
+}
+
+.cp-console-story-progress-pill.is-green {
+	background: #ecfdf3;
+	border-color: #a6e3be;
+}
+
+.cp-console-story-progress-pill.is-blue {
+	background: #eef4ff;
+	border-color: #c1d4ff;
+}
+
+.cp-console-story-progress-pill.is-gray {
+	background: #f7f8fa;
+	border-color: #d8dde6;
+}
+
+.cp-console-story-state-pill {
+	display: inline-flex;
+	align-items: center;
+	padding: 0.28rem 0.6rem;
+	border-radius: 999px;
+	border: 1px solid var(--cp-line);
+	font-size: 0.78rem;
+	font-weight: 700;
+	line-height: 1;
+	background: #f7f8fa;
+	color: var(--cp-ink);
+}
+
+.cp-console-story-state-pill.is-green {
+	background: #ecfdf3;
+	border-color: #a6e3be;
+	color: #18794e;
+}
+
+.cp-console-story-state-pill.is-blue {
+	background: #eef4ff;
+	border-color: #c1d4ff;
+	color: #1d4ed8;
+}
+
+.cp-console-story-state-pill.is-gray {
+	background: #f7f8fa;
+	border-color: #d8dde6;
+	color: #52667a;
+}
+
+.cp-console-story-state-pill.is-orange {
+	background: #fff5e8;
+	border-color: #ffd39a;
+	color: #b45309;
+}
+
+.cp-console-story-state-pill.is-red {
+	background: #fff1f2;
+	border-color: #fecdd3;
+	color: #be123c;
+}
+
+.cp-console-story-note {
+	margin: 0.8rem 0 0;
+	color: var(--cp-muted);
+	font-size: 0.84rem;
+	line-height: 1.5;
+}
+
+.cp-console-story-list {
+	display: flex;
+	flex-direction: column;
+	gap: 0.55rem;
+}
+
+.cp-console-story-list-row {
+	display: grid;
+	grid-template-columns: minmax(0, 2.4fr) minmax(120px, 0.9fr) minmax(120px, 0.8fr) auto;
+	gap: 0.75rem;
+	align-items: center;
+	padding: 0.8rem 0.9rem;
+	border: 1px solid transparent;
+	border-radius: 10px;
+	background: #fff;
+}
+
+.cp-console-story-list-row.is-green {
+	background: #c9f0d7;
+	border-color: #c9f0d7;
+}
+
+.cp-console-story-list-row.is-blue {
+	background: #e2eeff;
+	border-color: #e2eeff;
+}
+
+.cp-console-story-list-row.is-gray {
+	background: #eef1f5;
+	border-color: #eef1f5;
+}
+
+.cp-console-story-list-row.is-orange {
+	background: #ffecd1;
+	border-color: #ffecd1;
+}
+
+.cp-console-story-list-row.is-red {
+	background: #ffe2e6;
+	border-color: #ffe2e6;
+}
+
+.cp-console-story-list-main {
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 0.2rem;
+}
+
+.cp-console-story-list-main strong {
+	color: #0b2f4f;
+}
+
+.cp-console-story-list-main span,
+.cp-console-story-list-epic {
+	color: var(--cp-muted);
+	font-size: 0.84rem;
+	line-height: 1.4;
+}
+
+.cp-console-story-list-state,
+.cp-console-story-list-action {
+	display: flex;
+	align-items: center;
+}
+
 .cp-console-doc-markdown {
 	padding: 0.2rem 0;
 }
 
-.cp-console-doc-markdown h1,
-.cp-console-doc-markdown h2,
-.cp-console-doc-markdown h3 {
-	color: #0b2f4f;
+.cp-console-doc-story-controls {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: 0.75rem;
+	margin: 0.35rem 0 0.9rem;
+	padding: 0.85rem 1rem;
+	border: 1px solid #dbe6ef;
+	border-radius: 10px;
+	background: #f8fbff;
 }
 
-.cp-console-doc-markdown table {
+.cp-console-doc-story-state {
+	min-width: 240px;
+}
+
+.cp-console-doc-story-state label {
+	display: block;
+	margin: 0 0 0.35rem;
+	font-size: 0.82rem;
+	font-weight: 700;
+	color: var(--cp-muted);
+}
+
+.cp-console-doc-prose {
+	color: var(--cp-ink);
+	line-height: 1.55;
+}
+
+.cp-console-doc-prose h1,
+.cp-console-doc-prose h2,
+.cp-console-doc-prose h3 {
+	color: #0b2f4f;
+	margin: 0.9rem 0 0.5rem;
+}
+
+.cp-console-doc-prose p,
+.cp-console-doc-prose ul,
+.cp-console-doc-prose ol {
+	margin: 0 0 0.8rem;
+}
+
+.cp-console-doc-prose li + li {
+	margin-top: 0.2rem;
+}
+
+.cp-console-doc-prose code {
+	background: #f4f7fb;
+	border: 1px solid #dbe6ef;
+	border-radius: 4px;
+	padding: 0.08rem 0.3rem;
+	font-size: 0.92em;
+}
+
+.cp-console-doc-prose pre {
+	background: #f7fafc;
+	border: 1px solid #dbe6ef;
+	border-radius: 8px;
+	padding: 0.8rem;
+	overflow: auto;
+	margin: 0 0 0.9rem;
+}
+
+.cp-console-doc-prose pre code {
+	background: transparent;
+	border: 0;
+	padding: 0;
+}
+
+.cp-console-doc-prose table {
 	width: 100%;
 	margin: 0.75rem 0;
 	border-collapse: collapse;
 }
 
-.cp-console-doc-markdown th,
-.cp-console-doc-markdown td {
+.cp-console-doc-prose th,
+.cp-console-doc-prose td {
 	border: 1px solid #dbe6ef;
 	padding: 0.45rem 0.55rem;
 	vertical-align: top;
+}
+
+.cp-console-doc-prose a {
+	color: var(--cp-blue);
+	font-weight: 700;
+	text-decoration: underline;
 }
 
 .cp-console-requirement-detail-block h4 {
@@ -1164,6 +1435,10 @@
 @media (max-width: 991px) {
 	.cp-console-requirement-kpis,
 	.cp-console-requirement-counts {
+		grid-template-columns: 1fr;
+	}
+
+	.cp-console-story-list-row {
 		grid-template-columns: 1fr;
 	}
 }

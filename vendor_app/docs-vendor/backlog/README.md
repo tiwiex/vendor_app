@@ -61,5 +61,4 @@ US-VND-003-01: Add RFQ supplier invitation template resolution
 
 ## Story filing recommendation
 
-This first pass includes epics and a story template. The next useful step is to add a `backlog/stories/` folder and create story files only for work that is actually entering implementation. That keeps the backlog lean while still giving each active branch a proper home.
-
+The backlog now uses `backlog/stories/` as the canonical home for user-story state. EPIC files should stay concise and link outward to story files rather than embedding full story content inline. When new work is identified, create or update the story file first, then branch from that story so console tracking, build logs, and requirement traceability all point at the same identifier.

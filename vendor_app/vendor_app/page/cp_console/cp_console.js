@@ -30,10 +30,13 @@ class CPConsole {
 		this.includeFullySourcedItems = true;
 		this.selectedRequisitionItems = new Set();
 		this.requisitionItemPayload = null;
+		this.navSearch = "";
+		this.navGroupsCollapsed = {};
 		this.requirementFilters = {};
 		this.requirementSearch = "";
 		this.requirementColumnVisibility = { creation: true, modified: true };
 		this.requirementsPayload = null;
+		this.developmentToolsPayload = null;
 		this.data = null;
 		this.rfqPayload = null;
 		this.rfqLoadInFlight = false;
@@ -137,6 +140,9 @@ class CPConsole {
 						<div class="cp-console-status-row"><span>${__("Updated")}</span><strong class="cp-console-updated">-</strong></div>
 					</div>
 					<div class="cp-console-nav-title">${__("Navigation")}</div>
+					<div class="cp-console-nav-tools">
+						<input class="form-control cp-console-nav-search" type="search" placeholder="${__("Find menu")}">
+					</div>
 					<div class="cp-console-nav-groups">${this.render_nav()}</div>
 				</aside>
 				<main class="cp-console-main">
@@ -170,7 +176,10 @@ class CPConsole {
 
 	render_nav() {
 		const groups = [];
-		this.get_allowed_views().forEach((view) => {
+		const search = (this.navSearch || "").trim().toLowerCase();
+		this.get_allowed_views()
+			.filter((view) => !search || String(view.label || "").toLowerCase().includes(search) || String(view.group || "").toLowerCase().includes(search))
+			.forEach((view) => {
 			let group = groups.find((item) => item.label === view.group);
 			if (!group) {
 				group = { label: view.group, items: [] };
@@ -178,14 +187,26 @@ class CPConsole {
 			}
 			group.items.push(view);
 		});
-		return groups.map((group) => `
+		if (!groups.length) {
+			return `<div class="cp-console-nav-empty">${__("No menu items match this search.")}</div>`;
+		}
+		return groups.map((group) => {
+			const activeInGroup = group.items.some((view) => view.key === this.currentView);
+			const isCollapsed = !search && Object.prototype.hasOwnProperty.call(this.navGroupsCollapsed, group.label)
+				? !!this.navGroupsCollapsed[group.label]
+				: !activeInGroup;
+			return `
 			<div class="cp-console-nav-group">
-				<div class="cp-console-nav-group-title">${this.escape(group.label)}</div>
-				<div class="cp-console-nav-items">
+				<button class="cp-console-nav-group-toggle" type="button" data-nav-group="${this.escape(group.label)}" aria-expanded="${isCollapsed ? "false" : "true"}">
+					<span class="cp-console-nav-group-title">${this.escape(group.label)}</span>
+					<strong>${isCollapsed ? "+" : "−"}</strong>
+				</button>
+				<div class="cp-console-nav-items ${isCollapsed ? "hide" : ""}">
 					${group.items.map((view) => `<button class="cp-console-nav-item ${view.key === this.currentView ? "is-active" : ""}" type="button" data-view="${this.escape(view.key)}"><span>${this.escape(view.label)}</span>${this.nav_badge(view.key)}</button>`).join("")}
 				</div>
 			</div>
-		`).join("");
+		`;
+		}).join("");
 	}
 
 	nav_badge(key) {
@@ -220,6 +241,16 @@ class CPConsole {
 			this.save_view();
 			this.render_current_view();
 		});
+		this.wrapper.on("click", ".cp-console-nav-group-toggle", (event) => {
+			const group = $(event.currentTarget).data("nav-group");
+			if (!group || this.navSearch) return;
+			this.navGroupsCollapsed[group] = !this.navGroupsCollapsed[group];
+			this.wrapper.find(".cp-console-nav-groups").html(this.render_nav());
+		});
+		this.wrapper.on("input", ".cp-console-nav-search", frappe.utils.debounce((event) => {
+			this.navSearch = ($(event.currentTarget).val() || "").trim();
+			this.wrapper.find(".cp-console-nav-groups").html(this.render_nav());
+		}, 120));
 		this.wrapper.on("click", ".cp-console-refresh", () => this.refresh_current_view({ force: true }));
 		this.wrapper.on("click", ".cp-console-load-more-suppliers", () => this.load_more_suppliers());
 		this.wrapper.on("click", ".cp-console-load-more-rfqs", () => this.load_more_rfqs());
@@ -451,7 +482,7 @@ class CPConsole {
 		}
 
 		if (this.currentView === "requisition-items") {
-			this.load_requisition_items({ reset: true, silent: true });
+			this.load_requisition_items({ reset: false, silent: true, preserveSelections: true });
 			return;
 		}
 
@@ -475,7 +506,7 @@ class CPConsole {
 			return;
 		}
 		if (this.currentView === "requisition-items") {
-			this.load_requisition_items({ reset: true, silent: !!options.silent, force: !!options.force });
+			this.load_requisition_items({ reset: false, silent: !!options.silent, force: !!options.force, preserveSelections: true });
 			return;
 		}
 		this.refresh(options);
@@ -631,7 +662,7 @@ class CPConsole {
 		if (!this.data) return;
 		if (view.key === "dashboard") return this.render_dashboard();
 		if (view.key === "requisitions") return this.render_table(this.get_filtered(this.data.recent_requisitions || []), this.requisition_columns());
-		if (view.key === "requisition-items") return this.load_requisition_items({ reset: true });
+		if (view.key === "requisition-items") return this.load_requisition_items({ reset: !this.requisitionItemPayload });
 		if (view.key === "rfqs") return this.load_rfqs({ reset: true });
 		if (view.key === "supplier-quotations") return this.render_table(this.get_filtered(this.data.recent_supplier_quotations || []), this.sq_columns());
 		if (view.key === "purchase-orders") return this.render_table(this.get_filtered(this.data.recent_purchase_orders || []), this.purchase_order_columns());
@@ -1010,6 +1041,7 @@ class CPConsole {
 			},
 			callback: (r) => {
 				this.requisitionItemPayload = r.message || { rows: [] };
+				if (options.preserveSelections) this.reconcile_requisition_item_selection();
 				this.prefetchCache[cacheKey] = this.requisitionItemPayload;
 				this.render_requisition_items_view();
 			},
@@ -1017,6 +1049,17 @@ class CPConsole {
 				this.wrapper.find(".cp-console-content").html(`<div class="cp-console-empty text-danger">${__("Unable to load requisition items.")}</div>`);
 			},
 		});
+	}
+
+	reconcile_requisition_item_selection() {
+		const valid = new Set(
+			((this.requisitionItemPayload && this.requisitionItemPayload.rows) || [])
+				.filter((row) => Number(row.remaining_qty || 0) > 0)
+				.map((row) => row.name)
+		);
+		this.selectedRequisitionItems = new Set(
+			Array.from(this.selectedRequisitionItems || []).filter((name) => valid.has(name))
+		);
 	}
 
 	render_requisition_items_view() {
@@ -1548,24 +1591,27 @@ class CPConsole {
 		this.set_content(`<div class="cp-console-loading">${__("Loading development tools...")}</div>`);
 		frappe.call({
 			method: "vendor_app.api.console.get_vendor_development_tools",
-			callback: (r) => this.render_development_tools(r.message || {}),
+			callback: (r) => {
+				this.developmentToolsPayload = r.message || {};
+				this.render_development_tools(this.developmentToolsPayload);
+			},
 			error: () => this.set_content(`<div class="cp-console-empty text-danger">${__("Unable to load development tools.")}</div>`),
 		});
 	}
 
 	render_development_tools(payload = {}) {
 		const summary = payload.summary || {};
-		const keyDocs = payload.key_docs || [];
-		const buildLogs = payload.recent_build_logs || [];
-		const epics = payload.epics || [];
 		const stories = payload.stories || [];
 		this.set_content(`
 			<div class="cp-console-requirements">
 				<div class="cp-console-requirement-kpis">
-					${this.requirement_kpi(__("Key Docs"), summary.key_docs || keyDocs.length, __("Core delivery references"))}
-					${this.requirement_kpi(__("Build Logs"), summary.build_logs || buildLogs.length, __("Recorded implementation history"))}
-					${this.requirement_kpi(__("Epics"), summary.epics || epics.length, __("Backlog workstreams"))}
-					${this.requirement_kpi(__("Stories"), summary.stories || stories.length, __("Trackable implementation slices"))}
+					${this.requirement_kpi(__("Key Docs"), summary.key_docs || 0, __("Core delivery references"))}
+					${this.requirement_kpi(__("Build Logs"), summary.build_logs || 0, __("Recorded implementation history"))}
+					${this.requirement_kpi(__("Epics"), summary.epics || 0, __("Backlog workstreams"))}
+					${this.requirement_kpi(__("Stories"), summary.stories || 0, __("Trackable implementation slices"))}
+					${this.requirement_kpi(__("Stories Done"), summary.stories_done || 0, __("Completed user stories"))}
+					${this.requirement_kpi(__("In Progress"), summary.stories_in_progress || 0, __("Stories actively being worked"))}
+					${this.requirement_kpi(__("Proposed"), summary.stories_proposed || 0, __("Stories not yet started"))}
 				</div>
 				<div class="cp-console-doc-grid cp-console-devtool-grid">
 					${this.development_tool_card(__("Requirements"), __("Requirement tracker used by the C&P team for implementation coverage and delivery notes."), { view: "requirements", action: __("Open Requirements") })}
@@ -1574,43 +1620,63 @@ class CPConsole {
 					${this.development_tool_card(__("Build Logs"), __("Chronological implementation evidence and verification history."), { path: "docs-vendor/build-logs/index.md", action: __("Open Build Logs") })}
 					${this.development_tool_card(__("Development Process"), __("Working conventions for branches, stories, PRs, releases, and handover."), { path: "docs-vendor/DEVELOPMENT_PROCESS.md", action: __("Open Process") })}
 				</div>
-				${this.render_development_doc_section(__("Key Documents"), keyDocs, __("references"))}
-				${this.render_build_log_section(buildLogs, summary.build_logs || buildLogs.length)}
-				${this.render_development_doc_section(__("Epics"), epics, __("records"))}
-				${this.render_development_doc_section(__("Stories"), stories, __("records"))}
+				<div class="cp-console-section">
+					<div class="cp-console-section-head"><strong>${this.escape(__("Story Tracking"))}</strong><span>${__("Tracked from backlog story states")}</span></div>
+					<div class="cp-console-story-progress">
+						${this.story_progress_pill(__("Done"), summary.stories_done || 0, "green")}
+						${this.story_progress_pill(__("In Progress"), summary.stories_in_progress || 0, "blue")}
+						${this.story_progress_pill(__("Proposed"), summary.stories_proposed || 0, "gray")}
+					</div>
+					<p class="cp-console-story-note">${this.escape(__("Stories are tracked from the state declared in backlog story files, while requirement cards continue to track business coverage and scope."))}</p>
+				</div>
+				<div class="cp-console-section">
+					<div class="cp-console-section-head"><strong>${this.escape(__("All User Stories"))}</strong><span>${__("Full story list with current state")}</span></div>
+					<div class="cp-console-story-list">
+						${stories.length ? stories.map((story) => this.story_list_row(story)).join("") : `<div class="cp-console-empty">${__("No stories found.")}</div>`}
+					</div>
+				</div>
 			</div>
 		`);
 	}
 
-	render_development_doc_section(title, docs = [], suffixLabel = __("records")) {
+	story_progress_pill(label, value, color) {
+		return `<div class="cp-console-story-progress-pill is-${this.escape(color)}"><strong>${this.int(value)}</strong><span>${this.escape(label)}</span></div>`;
+	}
+
+	story_state_pill(value) {
+		const color = this.story_state_color(value);
+		return `<span class="cp-console-story-state-pill is-${this.escape(color)}">${this.escape(value || __("Proposed"))}</span>`;
+	}
+
+	story_list_row(story = {}) {
+		const state = story.state || "Proposed";
+		const color = this.story_state_color(state);
 		return `
-			<section class="cp-console-section">
-				<div class="cp-console-section-head"><strong>${this.escape(title)}</strong><span>${this.int(docs.length)} ${this.escape(suffixLabel)}</span></div>
-				<div class="cp-console-link-list">${docs.map((doc) => `
-					<div class="cp-console-link-row">
-						<div><strong>${this.escape(doc.title || "")}</strong><span>${this.escape(doc.summary || doc.path || "")}</span></div>
-						<button class="btn btn-sm btn-default" type="button" data-docs-markdown="${this.escape(doc.path || "")}">${__("Open")}</button>
-					</div>
-				`).join("") || `<div class="cp-console-empty">${__("No records found.")}</div>`}</div>
-			</section>
+			<div class="cp-console-story-list-row is-${this.escape(color)}">
+				<div class="cp-console-story-list-main">
+					<strong>${this.escape(story.story || story.title || "")}</strong>
+					<span>${this.escape(story.title || "")}</span>
+				</div>
+				<div class="cp-console-story-list-epic">${this.escape(story.epic || "-")}</div>
+				<div class="cp-console-story-list-state">${this.story_state_pill(state)}</div>
+				<div class="cp-console-story-list-action">
+					<button class="btn btn-default btn-sm" type="button" data-docs-markdown="${this.escape(story.path || "")}">${this.escape(__("Open"))}</button>
+				</div>
+			</div>
 		`;
 	}
 
-	render_build_log_section(buildLogs = [], total = 0) {
-		return `
-			<section class="cp-console-section">
-				<div class="cp-console-section-head"><strong>${this.escape(__("Recent Build Logs"))}</strong><span>${this.int(total)} ${__("total")}</span></div>
-				${buildLogs.length ? `<table class="table table-bordered cp-console-table"><thead><tr><th>${__("Date")}</th><th>${__("Story")}</th><th>${__("Title")}</th><th>${__("Status")}</th><th>${__("Action")}</th></tr></thead><tbody>${buildLogs.map((log) => `
-					<tr>
-						<td>${this.escape(log.date || "")}</td>
-						<td>${this.escape(log.story || "")}</td>
-						<td>${this.escape(log.title || "")}</td>
-						<td>${this.escape(log.status || "")}</td>
-						<td><button class="btn btn-xs btn-default" type="button" data-docs-markdown="${this.escape(log.path || "")}">${__("Open")}</button></td>
-					</tr>
-				`).join("")}</tbody></table>` : `<div class="cp-console-empty">${__("No build logs found.")}</div>`}
-			</section>
-		`;
+	story_state_color(value) {
+		const map = {
+			Done: "green",
+			"Done ": "green",
+			"In progress": "blue",
+			"In review": "orange",
+			Ready: "gray",
+			Proposed: "gray",
+			Blocked: "red",
+		};
+		return map[value] || "gray";
 	}
 
 	development_tool_card(title, copy, opts = {}) {
@@ -3025,18 +3091,106 @@ class CPConsole {
 			callback: (r) => {
 				const doc = r.message || {};
 				dialog.set_title(doc.title || __("Document"));
+				const storyControls = doc.is_story
+					? `
+						<div class="cp-console-doc-story-controls">
+							<div class="cp-console-doc-story-state">
+								<label>${this.escape(__("Story State"))}</label>
+								<select class="form-control cp-console-story-state-input" ${doc.can_edit_story_state ? "" : "disabled"}>
+									${(doc.story_state_options || []).map((option) => `<option value="${this.escape(option)}" ${option === (doc.story_meta || {}).state ? "selected" : ""}>${this.escape(option)}</option>`).join("")}
+								</select>
+							</div>
+							${doc.can_edit_story_state ? `<button class="btn btn-primary btn-sm cp-console-save-story-state" type="button" data-story-path="${this.escape(doc.path || path)}">${this.escape(__("Save State"))}</button>` : ""}
+						</div>
+					`
+					: "";
 				dialog.fields_dict.body.$wrapper.html(`
 					<div class="cp-console-form-modal-head">
 						<button class="btn btn-default btn-sm cp-console-expand-form" type="button">${__("Expand")}</button>
 					</div>
-					<div class="cp-console-doc-markdown">${doc.html || ""}</div>
+					${storyControls}
+					<div class="cp-console-doc-markdown cp-console-doc-prose">${doc.html || ""}</div>
 				`);
 				this.bind_dialog_events(dialog);
+				this.bind_docs_markdown_links(dialog.$wrapper, doc.path || path);
+				this.bind_story_state_controls(dialog, doc);
 			},
 			error: () => {
 				dialog.fields_dict.body.$wrapper.html(`<div class="cp-console-empty text-danger">${__("Unable to load the selected document.")}</div>`);
 			},
 		});
+	}
+
+	bind_story_state_controls(dialog, doc = {}) {
+		const $wrapper = dialog.$wrapper;
+		$wrapper.off("click.cp-console-story-state", ".cp-console-save-story-state");
+		$wrapper.on("click.cp-console-story-state", ".cp-console-save-story-state", (event) => {
+			const $button = $(event.currentTarget);
+			const path = $button.data("story-path") || doc.path;
+			const state = $wrapper.find(".cp-console-story-state-input").val();
+			if (!path || !state) return;
+			$button.prop("disabled", true).text(__("Saving..."));
+			frappe.call({
+				method: "vendor_app.api.console.update_vendor_story_state",
+				args: { path, state },
+				callback: () => {
+					frappe.show_alert({ message: __("Story state updated to {0}.", [state]), indicator: "green" });
+					if (doc.story_meta) doc.story_meta.state = state;
+					if (this.currentView === "development-tools") this.load_development_tools();
+					this.open_docs_markdown_modal(path);
+					dialog.hide();
+				},
+				error: () => {
+					$button.prop("disabled", false).text(__("Save State"));
+				},
+			});
+		});
+	}
+
+	bind_docs_markdown_links(wrapper, currentPath) {
+		const $wrapper = $(wrapper);
+		$wrapper.find(".cp-console-doc-prose a").each((_, link) => {
+			const $link = $(link);
+			const href = String($link.attr("href") || "").trim();
+			if (!href || href.startsWith("#")) return;
+			if (/^(https?:)?\/\//i.test(href) || href.startsWith("mailto:")) {
+				$link.attr("target", "_blank").attr("rel", "noopener noreferrer");
+				return;
+			}
+			const resolvedPath = this.resolve_docs_markdown_path(currentPath, href);
+			if (!resolvedPath) return;
+			$link.attr("href", "#").attr("data-docs-markdown-link", resolvedPath);
+		});
+		$wrapper.off("click.cp-console-doc-links", ".cp-console-doc-prose a");
+		$wrapper.on("click.cp-console-doc-links", ".cp-console-doc-prose a", (event) => {
+			const $link = $(event.currentTarget);
+			const resolvedPath = String($link.attr("data-docs-markdown-link") || "").trim();
+			if (!resolvedPath) return;
+			event.preventDefault();
+			event.stopPropagation();
+			this.open_docs_markdown_modal(resolvedPath);
+			return false;
+		});
+	}
+
+	resolve_docs_markdown_path(currentPath, href) {
+		const cleanHref = String(href || "").trim().replace(/\\/g, "/");
+		if (!cleanHref || cleanHref.startsWith("#")) return "";
+		if (cleanHref.startsWith("docs-vendor/")) return cleanHref;
+		const normalizedCurrent = String(currentPath || "").trim().replace(/\\/g, "/");
+		const baseParts = normalizedCurrent ? normalizedCurrent.split("/").slice(0, -1) : ["docs-vendor"];
+		const parts = cleanHref.split("/");
+		const resolved = [...baseParts];
+		parts.forEach((part) => {
+			if (!part || part === ".") return;
+			if (part === "..") {
+				if (resolved.length > 1) resolved.pop();
+				return;
+			}
+			resolved.push(part);
+		});
+		const joined = resolved.join("/");
+		return joined.startsWith("docs-vendor/") ? joined : `docs-vendor/${joined.replace(/^\/+/, "")}`;
 	}
 
 	open_backend_form_modal(doctype, name, sourceDialog, options = {}) {

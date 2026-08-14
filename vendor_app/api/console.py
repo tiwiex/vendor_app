@@ -12,6 +12,7 @@ from vendor_app.api.sourcing import consolidate_rfq_items, get_rfq_qty_by_mr_ite
 
 
 ADMIN_ROLES = {"System Manager", "Purchase Manager"}
+STORY_STATES = ("Proposed", "Ready", "In progress", "In review", "Done", "Blocked")
 FINAL_APPROVAL_TODO_PREFIX = "Complete final technical approval for evaluation"
 VENDOR_CONSOLE_ROLES = {
     "Vendor C&P Officer",
@@ -1080,7 +1081,7 @@ def _normalize_docs_vendor_path(path):
     return clean
 
 
-def _read_docs_vendor_markdown(path):
+def _read_docs_vendor_file(path):
     relative = _normalize_docs_vendor_path(path)
     if not relative.startswith("docs-vendor/"):
         frappe.throw(_("Only docs-vendor files can be opened."), frappe.PermissionError)
@@ -1090,12 +1091,21 @@ def _read_docs_vendor_markdown(path):
         frappe.throw(_("The requested documentation file is outside docs-vendor."), frappe.PermissionError)
     if not os.path.isfile(absolute):
         frappe.throw(_("Documentation file not found: {0}").format(relative))
+    return relative, absolute
+
+
+def _read_docs_vendor_markdown(path):
+    _, absolute = _read_docs_vendor_file(path)
     with open(absolute, "r", encoding="utf-8") as handle:
         return handle.read()
 
 
 def _docs_vendor_relative(path):
     return os.path.relpath(path, frappe.get_app_path("vendor_app")).replace("\\", "/")
+
+
+def _enrich_docs_vendor_markdown_html(html):
+    return html or ""
 
 
 def _docs_vendor_heading(path):
@@ -1142,20 +1152,86 @@ def _docs_vendor_build_log_meta(path):
     return meta
 
 
+def _docs_vendor_story_meta(path):
+    meta = {
+        "title": _docs_vendor_heading(path),
+        "story": "",
+        "epic": "",
+        "state": "",
+    }
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            for raw_line in handle:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                lower = line.lower()
+                if lower.startswith("- story id:"):
+                    meta["story"] = re.sub(r"[`]", "", line.split(":", 1)[1]).strip()
+                elif lower.startswith("- epic:"):
+                    meta["epic"] = re.sub(r"[`]", "", line.split(":", 1)[1]).strip()
+                elif lower.startswith("- state:"):
+                    meta["state"] = re.sub(r"[`]", "", line.split(":", 1)[1]).strip()
+    except OSError:
+        pass
+    return meta
+
+
+def _can_edit_requirement_docs(permissions=None):
+    if _is_admin():
+        return True
+    permissions = permissions or _get_view_permissions()
+    permission = permissions.get("requirements") or {}
+    return bool(permission.get("allow_edit") or permission.get("allow_manage"))
+
+
 @frappe.whitelist()
 def get_vendor_docs_markdown(path):
     if not _can_view_area("requirements"):
         frappe.throw(_("You do not have permission to view development documentation."), frappe.PermissionError)
     content = _read_docs_vendor_markdown(path)
-    from frappe.utils import markdown
+    from frappe.utils import md_to_html
 
-    absolute = os.path.abspath(os.path.join(frappe.get_app_path("vendor_app"), _normalize_docs_vendor_path(path)))
+    normalized_path, absolute = _read_docs_vendor_file(path)
+    is_story = normalized_path.startswith("docs-vendor/backlog/stories/")
+    story_meta = _docs_vendor_story_meta(absolute) if is_story else {}
     return {
-        "path": _normalize_docs_vendor_path(path),
+        "path": normalized_path,
         "title": _docs_vendor_heading(absolute),
-        "html": markdown(content or ""),
+        "html": _enrich_docs_vendor_markdown_html(md_to_html(content or "") or ""),
         "raw": content,
+        "is_story": is_story,
+        "story_meta": story_meta,
+        "story_state_options": list(STORY_STATES) if is_story else [],
+        "can_edit_story_state": bool(is_story and _can_edit_requirement_docs()),
     }
+
+
+@frappe.whitelist()
+def update_vendor_story_state(path, state):
+    if not _can_edit_requirement_docs():
+        frappe.throw(_("You do not have permission to update story state."), frappe.PermissionError)
+
+    state = (state or "").strip()
+    if state not in STORY_STATES:
+        frappe.throw(_("Invalid story state: {0}").format(state))
+
+    normalized_path, absolute = _read_docs_vendor_file(path)
+    if not normalized_path.startswith("docs-vendor/backlog/stories/"):
+        frappe.throw(_("Only story files can be updated through this action."), frappe.PermissionError)
+
+    with open(absolute, "r", encoding="utf-8") as handle:
+        content = handle.read()
+
+    pattern = re.compile(r"^(\- State:\s*)(.+)$", re.MULTILINE)
+    if not pattern.search(content):
+        frappe.throw(_("Story state line was not found in {0}.").format(normalized_path))
+
+    updated = pattern.sub(r"\g<1>{0}".format(state), content, count=1)
+    with open(absolute, "w", encoding="utf-8") as handle:
+        handle.write(updated)
+
+    return {"path": normalized_path, "state": state}
 
 
 @frappe.whitelist()
@@ -1216,19 +1292,26 @@ def get_vendor_development_tools():
         }
         for path in epic_paths
     ]
-    stories = [
-        {
+    stories = []
+    for path in story_paths:
+        meta = _docs_vendor_story_meta(path)
+        stories.append({
             "path": _docs_vendor_relative(path),
-            "title": _docs_vendor_heading(path),
-        }
-        for path in story_paths
-    ]
+            "title": meta["title"],
+            "story": meta["story"],
+            "epic": meta["epic"],
+            "state": meta["state"] or "Proposed",
+        })
+    story_state_counts = Counter((story.get("state") or "Proposed") for story in stories)
     return {
         "summary": {
             "key_docs": len(key_docs),
             "build_logs": len(build_logs),
             "epics": len(epics),
             "stories": len(stories),
+            "stories_done": story_state_counts.get("Done", 0),
+            "stories_in_progress": story_state_counts.get("In progress", 0),
+            "stories_proposed": story_state_counts.get("Proposed", 0),
         },
         "key_docs": key_docs,
         "recent_build_logs": build_logs[:12],
