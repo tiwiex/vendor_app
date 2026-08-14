@@ -1,4 +1,6 @@
+import glob
 import json
+import os
 import re
 from collections import Counter
 
@@ -519,6 +521,21 @@ def get_suppliers(search=None, limit_start=0, limit=50, only_switch_users=0):
 
 
 @frappe.whitelist()
+def get_rfqs(search=None, limit_start=0, limit=50, summary_filter=None, company=None):
+    if not _can_view_area("rfqs"):
+        frappe.throw(_("You do not have permission to view RFQs."), frappe.PermissionError)
+    limit_start = max(int(limit_start or 0), 0)
+    limit = max(min(int(limit or 50), 100), 1)
+    return _get_rfqs_payload(
+        company=company,
+        search=search,
+        limit_start=limit_start,
+        limit=limit,
+        summary_filter=summary_filter,
+    )
+
+
+@frappe.whitelist()
 def get_requisition_items(name):
     if not _can_view_area("requisitions"):
         frappe.throw(_("You do not have permission to view requisitions."), frappe.PermissionError)
@@ -958,6 +975,7 @@ REQUIREMENT_FIELDS = [
     "decision_notes",
     "related_doctype",
     "related_feature",
+    "creation",
     "modified",
 ]
 
@@ -1051,6 +1069,172 @@ def sync_vendor_requirements_from_source():
     from vendor_app.patches.sync_vendor_requirements import sync_vendor_requirements
 
     return sync_vendor_requirements()
+
+
+def _normalize_docs_vendor_path(path):
+    clean = (path or "").strip().replace("\\", "/")
+    clean = clean.lstrip("/")
+    clean = os.path.normpath(clean).replace("\\", "/")
+    if clean.startswith("../") or clean == "..":
+        frappe.throw(_("Invalid documentation path."), frappe.PermissionError)
+    return clean
+
+
+def _read_docs_vendor_markdown(path):
+    relative = _normalize_docs_vendor_path(path)
+    if not relative.startswith("docs-vendor/"):
+        frappe.throw(_("Only docs-vendor files can be opened."), frappe.PermissionError)
+    absolute = os.path.abspath(os.path.join(frappe.get_app_path("vendor_app"), relative))
+    docs_root = os.path.abspath(os.path.join(frappe.get_app_path("vendor_app"), "docs-vendor"))
+    if not absolute.startswith(docs_root + os.sep):
+        frappe.throw(_("The requested documentation file is outside docs-vendor."), frappe.PermissionError)
+    if not os.path.isfile(absolute):
+        frappe.throw(_("Documentation file not found: {0}").format(relative))
+    with open(absolute, "r", encoding="utf-8") as handle:
+        return handle.read()
+
+
+def _docs_vendor_relative(path):
+    return os.path.relpath(path, frappe.get_app_path("vendor_app")).replace("\\", "/")
+
+
+def _docs_vendor_heading(path):
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            for raw_line in handle:
+                line = raw_line.strip()
+                if line.startswith("# "):
+                    return re.sub(r"^#\s+", "", line).strip()
+    except OSError:
+        return os.path.basename(path).replace(".md", "")
+    return os.path.basename(path).replace(".md", "")
+
+
+def _docs_vendor_build_log_meta(path):
+    meta = {
+        "title": _docs_vendor_heading(path),
+        "story": "",
+        "epic": "",
+        "status": "",
+        "date": "",
+    }
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            for raw_line in handle:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                lower = line.lower()
+                if lower.startswith("- story:"):
+                    meta["story"] = re.sub(r"[`]", "", line.split(":", 1)[1]).strip()
+                elif lower.startswith("- epic:"):
+                    meta["epic"] = re.sub(r"[`]", "", line.split(":", 1)[1]).strip()
+                elif lower.startswith("- status:"):
+                    meta["status"] = re.sub(r"[`]", "", line.split(":", 1)[1]).strip()
+                elif lower.startswith("- date:"):
+                    meta["date"] = re.sub(r"[`]", "", line.split(":", 1)[1]).strip()
+    except OSError:
+        pass
+    if not meta["date"]:
+        match = re.match(r"^(\d{4}-\d{2}-\d{2})-", os.path.basename(path))
+        if match:
+            meta["date"] = match.group(1)
+    return meta
+
+
+@frappe.whitelist()
+def get_vendor_docs_markdown(path):
+    if not _can_view_area("requirements"):
+        frappe.throw(_("You do not have permission to view development documentation."), frappe.PermissionError)
+    content = _read_docs_vendor_markdown(path)
+    from frappe.utils import markdown
+
+    absolute = os.path.abspath(os.path.join(frappe.get_app_path("vendor_app"), _normalize_docs_vendor_path(path)))
+    return {
+        "path": _normalize_docs_vendor_path(path),
+        "title": _docs_vendor_heading(absolute),
+        "html": markdown(content or ""),
+        "raw": content,
+    }
+
+
+@frappe.whitelist()
+def get_vendor_development_tools():
+    if not _can_view_area("requirements"):
+        frappe.throw(_("You do not have permission to view development documentation."), frappe.PermissionError)
+    app_path = frappe.get_app_path("vendor_app")
+    docs_root = os.path.join(app_path, "docs-vendor")
+    key_docs = [
+        {
+            "title": _("Product Requirements Document"),
+            "path": "docs-vendor/PRD.md",
+            "summary": _("Product scope, operating model, personas, and roadmap baseline for the vendor platform."),
+        },
+        {
+            "title": _("Development Process"),
+            "path": "docs-vendor/DEVELOPMENT_PROCESS.md",
+            "summary": _("Delivery workflow, branching expectations, build logs, and release rhythm."),
+        },
+        {
+            "title": _("Backlog Overview"),
+            "path": "docs-vendor/backlog/README.md",
+            "summary": _("Epic roadmap, story structure, and traceability model for vendor-app delivery."),
+        },
+        {
+            "title": _("Build Log Index"),
+            "path": "docs-vendor/build-logs/index.md",
+            "summary": _("Chronological record of delivered changes, verification notes, and implementation evidence."),
+        },
+        {
+            "title": _("Vendor Docs Overview"),
+            "path": "docs-vendor/README.md",
+            "summary": _("Entry point to the vendor-app documentation set and governance references."),
+        },
+    ]
+    build_log_paths = [
+        path
+        for path in sorted(glob.glob(os.path.join(docs_root, "build-logs", "*.md")), reverse=True)
+        if os.path.basename(path) not in {"README.md", "TEMPLATE.md", "index.md"}
+    ]
+    build_logs = []
+    for path in build_log_paths:
+        meta = _docs_vendor_build_log_meta(path)
+        build_logs.append({
+            "path": _docs_vendor_relative(path),
+            "title": meta["title"],
+            "story": meta["story"],
+            "epic": meta["epic"],
+            "status": meta["status"],
+            "date": meta["date"],
+        })
+    epic_paths = sorted(glob.glob(os.path.join(docs_root, "backlog", "epics", "*.md")))
+    story_paths = sorted(glob.glob(os.path.join(docs_root, "backlog", "stories", "*.md")))
+    epics = [
+        {
+            "path": _docs_vendor_relative(path),
+            "title": _docs_vendor_heading(path),
+        }
+        for path in epic_paths
+    ]
+    stories = [
+        {
+            "path": _docs_vendor_relative(path),
+            "title": _docs_vendor_heading(path),
+        }
+        for path in story_paths
+    ]
+    return {
+        "summary": {
+            "key_docs": len(key_docs),
+            "build_logs": len(build_logs),
+            "epics": len(epics),
+            "stories": len(stories),
+        },
+        "key_docs": key_docs,
+        "recent_build_logs": build_logs[:12],
+        "epics": epics,
+        "stories": stories,
+    }
 
 
 def _parse_json_dict(value):
@@ -1368,6 +1552,33 @@ def _console_access_roles():
 
 
 def _get_recent_rfqs(company=None):
+    return _get_rfqs_rows(company=company, limit=20)
+
+
+def _get_rfqs_payload(company=None, search=None, limit_start=0, limit=50, summary_filter=None):
+    rows = _get_rfqs_rows(company=company)
+    if search:
+        rows = [row for row in rows if _rfq_matches_search(row, search)]
+    summary_counts = _get_rfq_summary_counts(rows)
+    filtered_rows = _filter_rfqs_by_summary(rows, summary_filter)
+    page = filtered_rows[limit_start : limit_start + limit + 1]
+    has_more = len(page) > limit
+    page = page[:limit]
+    return {
+        "rows": page,
+        "limit": limit,
+        "limit_start": limit_start,
+        "next_start": limit_start + len(page),
+        "has_more": has_more,
+        "search": search or "",
+        "summary_filter": summary_filter or "all",
+        "summary_counts": summary_counts,
+        "total_count": len(rows),
+        "filtered_count": len(filtered_rows),
+    }
+
+
+def _get_rfqs_rows(company=None, limit=None):
     fields = ["name", "company", "status", "docstatus", "closing_date", "closing_time", "committee", "modified"]
     if frappe.db.has_column("Request for Quotation", "rfq_title"):
         fields.append("rfq_title")
@@ -1383,9 +1594,15 @@ def _get_recent_rfqs(company=None):
         filters=filters,
         fields=fields,
         order_by="modified desc",
-        limit=20,
+        limit=limit,
     )
     rows = [row for row in rows if frappe.has_permission("Request for Quotation", "read", row.name)]
+    return _enrich_rfq_rows(rows)
+
+
+def _enrich_rfq_rows(rows):
+    if not rows:
+        return []
     status_map = _get_bid_statuses([row.name for row in rows])
     supplier_counts = _get_supplier_counts([row.name for row in rows])
     opening_task_map = _get_current_user_rfq_opening_task_map([row.name for row in rows])
@@ -1411,13 +1628,55 @@ def _get_recent_rfqs(company=None):
         row["technical_evaluator_names"] = evaluation.get("evaluator_names") or []
         row["technical_evaluation_count"] = evaluation.get("count") or 0
         row["technical_evaluation_states"] = evaluation.get("states") or []
-        if row["bid_status_label"].startswith("Commercial Opened") and row["technical_evaluation_states"] and row["technical_evaluation_states"] != ["Approved"]:
+        if "Pending Final Approval" in row["technical_evaluation_states"]:
+            row["bid_status_label"] = _("Technical Final Approval Pending")
+            row["bid_status_color"] = "orange"
+        elif row["bid_status_label"].startswith("Commercial Opened") and row["technical_evaluation_states"] and row["technical_evaluation_states"] != ["Approved"]:
             row["bid_status_label"] = _("Technical Final Approval Pending")
             row["bid_status_color"] = "orange"
         elif row["bid_status_label"].startswith("Technical Opened") and row["technical_evaluation_states"] == ["Approved"]:
             row["bid_status_label"] = _("{0} • Evaluation Approved").format(row["bid_status_label"])
             row["bid_status_color"] = "green"
     return rows
+
+
+def _rfq_matches_search(row, search):
+    needle = (search or "").strip().lower()
+    if not needle:
+        return True
+    haystack = " ".join(str(value or "").lower() for value in row.values())
+    return needle in haystack
+
+
+def _rfq_has_evaluation_approved(row):
+    states = row.get("technical_evaluation_states") or []
+    return len(states) == 1 and states[0] == "Approved"
+
+
+def _filter_rfqs_by_summary(rows, summary_filter=None):
+    summary_filter = (summary_filter or "all").strip()
+    if summary_filter == "awaiting_quotes":
+        return [row for row in rows if (row.get("bid_status_label") or "").startswith("Awaiting Quotes")]
+    if summary_filter == "technical_opened":
+        return [row for row in rows if (row.get("bid_status_label") or "").startswith("Technical Opened")]
+    if summary_filter == "evaluation_approved":
+        return [row for row in rows if _rfq_has_evaluation_approved(row)]
+    if summary_filter == "commercial_opened":
+        return [row for row in rows if (row.get("bid_status_label") or "").startswith("Commercial Opened")]
+    if summary_filter == "approval_pending":
+        return [row for row in rows if "Pending Final Approval" in (row.get("technical_evaluation_states") or [])]
+    return rows
+
+
+def _get_rfq_summary_counts(rows):
+    return {
+        "all": len(rows),
+        "awaiting_quotes": len([row for row in rows if (row.get("bid_status_label") or "").startswith("Awaiting Quotes")]),
+        "technical_opened": len([row for row in rows if (row.get("bid_status_label") or "").startswith("Technical Opened")]),
+        "evaluation_approved": len([row for row in rows if _rfq_has_evaluation_approved(row)]),
+        "commercial_opened": len([row for row in rows if (row.get("bid_status_label") or "").startswith("Commercial Opened")]),
+        "approval_pending": len([row for row in rows if "Pending Final Approval" in (row.get("technical_evaluation_states") or [])]),
+    }
 
 
 

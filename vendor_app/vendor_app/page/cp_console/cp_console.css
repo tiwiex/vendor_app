@@ -131,6 +131,115 @@
 	justify-content: flex-end;
 }
 
+.cp-console-notification {
+	position: relative;
+}
+
+.cp-console-notification-toggle {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 38px;
+	height: 34px;
+	padding: 0;
+	border-radius: 8px;
+}
+
+.cp-console-notification-icon {
+	font-size: 16px;
+	line-height: 1;
+}
+
+.cp-console-notification-badge {
+	position: absolute;
+	top: -5px;
+	right: -5px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 18px;
+	height: 18px;
+	padding: 0 4px;
+	border-radius: 999px;
+	background: #dc2626;
+	color: #fff;
+	font-size: 11px;
+	font-weight: 900;
+	line-height: 1;
+}
+
+.cp-console-notification-panel {
+	position: absolute;
+	top: calc(100% + 8px);
+	right: 0;
+	width: min(360px, calc(100vw - 32px));
+	border: 1px solid var(--cp-line);
+	border-radius: 8px;
+	background: #fff;
+	box-shadow: 0 14px 36px rgba(16, 42, 67, 0.18);
+	padding: 0.8rem;
+	display: none;
+	z-index: 30;
+}
+
+.cp-console-notification.is-open .cp-console-notification-panel {
+	display: block;
+}
+
+.cp-console-notification-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.6rem;
+	margin-bottom: 0.7rem;
+}
+
+.cp-console-notification-list {
+	display: grid;
+	gap: 0.45rem;
+}
+
+.cp-console-notification-section + .cp-console-notification-section {
+	margin-top: 0.8rem;
+	padding-top: 0.8rem;
+	border-top: 1px solid var(--cp-line);
+}
+
+.cp-console-notification-section-title {
+	font-size: 0.76rem;
+	font-weight: 800;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var(--cp-muted);
+	margin-bottom: 0.45rem;
+}
+
+.cp-console-notification-item {
+	width: 100%;
+	border: 1px solid var(--cp-line);
+	background: var(--cp-soft);
+	border-radius: 6px;
+	padding: 0.65rem;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.75rem;
+	text-align: left;
+}
+
+.cp-console-notification-item strong,
+.cp-console-notification-item em {
+	display: block;
+}
+
+.cp-console-notification-item em {
+	font-style: normal;
+	color: var(--cp-muted);
+	font-size: 0.82rem;
+	margin-top: 0.15rem;
+}
+
 .cp-console-search {
 	width: 220px;
 	min-height: 34px;
@@ -182,6 +291,31 @@
 	line-height: 1.25;
 	margin: 0.25rem 0;
 	color: var(--cp-ink);
+}
+
+.cp-console-cards-compact {
+	grid-template-columns: repeat(6, minmax(0, 1fr));
+	margin-bottom: 0.85rem;
+}
+
+.cp-console-card-compact {
+	padding: 0.75rem;
+	box-shadow: none;
+}
+
+.cp-console-card-compact.is-active {
+	border-color: #7fb0d4;
+	background: #eef6fb;
+	box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.08);
+}
+
+.cp-console-card-compact strong {
+	font-size: 1.35rem;
+	margin: 0.18rem 0;
+}
+
+.cp-console-card-compact em {
+	font-size: 0.8rem;
 }
 
 .cp-console-grid.two {
@@ -298,6 +432,9 @@
 	.cp-console-setup {
 		grid-template-columns: 1fr;
 	}
+	.cp-console-cards-compact {
+		grid-template-columns: 1fr;
+	}
 	.cp-console-topbar {
 		display: block;
 	}
@@ -307,6 +444,10 @@
 	}
 	.cp-console-search {
 		width: 100%;
+	}
+	.cp-console-notification-panel {
+		right: auto;
+		left: 0;
 	}
 }
 
@@ -771,6 +912,14 @@
 	line-height: 1.4;
 }
 
+.cp-console-devtool-card {
+	justify-content: space-between;
+}
+
+.cp-console-devtool-card .btn {
+	margin-top: auto;
+}
+
 
 .cp-console-requirement-kpis {
 	display: grid;
@@ -794,6 +943,24 @@
 .cp-console-requirement-filter {
 	width: auto;
 	min-width: 150px;
+}
+
+.cp-console-requirement-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35rem;
+	margin: 0;
+	padding: 0.42rem 0.62rem;
+	border: 1px solid var(--cp-line);
+	border-radius: 999px;
+	background: #fff;
+	color: var(--cp-muted);
+	font-size: 0.8rem;
+	font-weight: 700;
+}
+
+.cp-console-requirement-toggle input {
+	margin: 0;
 }
 
 .cp-console-requirement-counts {
@@ -846,6 +1013,14 @@
 	vertical-align: middle;
 }
 
+.cp-console-date-cell {
+	display: block;
+	min-width: 118px;
+	color: var(--cp-ink);
+	font-size: 0.8rem;
+	line-height: 1.35;
+}
+
 .cp-console-requirement-title-cell button {
 	border: 0;
 	background: transparent;
@@ -892,6 +1067,88 @@
 	background: #fff;
 	padding: 0.8rem;
 	margin-top: 0.75rem;
+}
+
+.cp-console-section {
+	border: 1px solid var(--cp-line);
+	border-radius: 8px;
+	background: #fff;
+	padding: 0.9rem;
+	margin-top: 0.9rem;
+}
+
+.cp-console-section-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.6rem;
+	margin-bottom: 0.75rem;
+}
+
+.cp-console-section-head strong {
+	color: #0b2f4f;
+	font-size: 0.95rem;
+}
+
+.cp-console-section-head span {
+	color: var(--cp-muted);
+	font-size: 0.8rem;
+	font-weight: 700;
+}
+
+.cp-console-link-list {
+	display: grid;
+	gap: 0.55rem;
+}
+
+.cp-console-link-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.75rem;
+	padding: 0.7rem 0.8rem;
+	border: 1px solid #e4edf4;
+	border-radius: 8px;
+	background: #fbfdff;
+}
+
+.cp-console-link-row strong,
+.cp-console-link-row span {
+	display: block;
+}
+
+.cp-console-link-row strong {
+	color: #0b2f4f;
+}
+
+.cp-console-link-row span {
+	margin-top: 0.15rem;
+	color: var(--cp-muted);
+	font-size: 0.82rem;
+	line-height: 1.35;
+}
+
+.cp-console-doc-markdown {
+	padding: 0.2rem 0;
+}
+
+.cp-console-doc-markdown h1,
+.cp-console-doc-markdown h2,
+.cp-console-doc-markdown h3 {
+	color: #0b2f4f;
+}
+
+.cp-console-doc-markdown table {
+	width: 100%;
+	margin: 0.75rem 0;
+	border-collapse: collapse;
+}
+
+.cp-console-doc-markdown th,
+.cp-console-doc-markdown td {
+	border: 1px solid #dbe6ef;
+	padding: 0.45rem 0.55rem;
+	vertical-align: top;
 }
 
 .cp-console-requirement-detail-block h4 {
