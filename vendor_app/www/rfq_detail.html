@@ -50,6 +50,21 @@
 {% endblock %}
 
 {% block content %}
+<div style="margin-bottom: 1rem; padding: 0.85rem 1rem; border: 1px solid #dbe6f3; border-radius: 6px; background: #f8fbff;">
+	<div style="font-weight: 700; color: #234;">Request Mode: {{ rfq_request_mode or "Unspecified" }}</div>
+	<div style="font-size: 0.92rem; color: #52606d; margin-top: 0.25rem;">
+		{% if rfq_request_mode == "Quotation Only" %}
+		Submit your priced quotation only. Technical and commercial attachment stages are not part of this RFQ.
+		{% elif rfq_request_mode == "Staged RFP" %}
+		Submit your technical bid now. Commercial quotation will be requested later after the technical stage is completed.
+		{% elif rfq_request_mode == "Double Envelope" %}
+		Submit your quotation and technical bid together in this RFQ response.
+		{% else %}
+		Complete the RFQ response using the submission requirements provided by procurement.
+		{% endif %}
+	</div>
+</div>
+
 {% if rfq_attachments %}
 <div style="margin-top: 1rem; margin-bottom: 1.5rem;">
 	<h5>RFQ Documents</h5>
@@ -244,6 +259,30 @@
 
 {% else %}
 <!-- Editable form when no quotation submitted -->
+<form id="rfq-form">
+{% if not show_pricing_section %}
+<div style="margin-top: 1rem; border: 1px solid var(--border-color); border-radius: 4px; background: #fafbfc; padding: 1rem;">
+	<div style="font-weight: 600; margin-bottom: 0.75rem;">Requested Items</div>
+	{% for item in doc.items %}
+	<div style="display: grid; grid-template-columns: 2fr 1fr; gap: 1rem; padding: 0.65rem 0; border-bottom: 1px solid #edf2f7;">
+		<div>
+			<div style="font-weight: 600;">{{ item.item_name }}</div>
+			{% if item.description %}
+			<div style="font-size: 0.85rem; color: var(--text-secondary); margin-top: 0.25rem;">{{ item.description }}</div>
+			{% endif %}
+		</div>
+		<div style="text-align: right;">
+			<div style="font-weight: 600;">{{ item.qty }}</div>
+			<div style="font-size: 0.8rem; color: var(--text-secondary);">UOM: {{ item.uom or "Unit" }}</div>
+		</div>
+	</div>
+	<input type="hidden" class="rfq-item-data" data-idx="{{ item.idx }}"
+		value='{{ {"name": item.name, "parent": item.parent, "item_code": item.item_code, "item_name": item.item_name, "description": item.description or "", "uom": item.uom or "", "conversion_factor": item.conversion_factor or 1, "warehouse": item.warehouse or "", "material_request": item.material_request or "", "material_request_item": item.material_request_item or "", "qty": item.qty} | tojson }}'>
+	{% endfor %}
+</div>
+{% endif %}
+
+{% if show_pricing_section %}
 <!-- Items Form -->
 <div style="margin-top: 1rem;">
 	<div style="display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 1rem; padding: 0.75rem; background-color: #fafbfc; border-bottom: 1px solid var(--border-color); font-weight: 600; font-size: 0.9rem;">
@@ -253,7 +292,6 @@
 		<div style="text-align: right;">Amount</div>
 	</div>
 	
-	<form id="rfq-form">
 		{% for item in doc.items %}
 		<div class="rfq-item" data-item-idx="{{ item.idx }}" style="background-color: #fafbfc; border: 1px solid var(--border-color); border-radius: 3px; padding: 1rem; margin-bottom: 1rem;">
 			<div style="display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 1rem; align-items: center;">
@@ -354,18 +392,55 @@
 			<span style="font-weight: 600; margin-right: 1rem;">Grand Total</span>
 			<span id="grand-total" style="font-weight: 600;"><span id="currency-symbol">{{ currency_symbol }}</span> <span id="grand-total-amount">0.0</span></span>
 		</div>
-		
+</div>
+{% endif %}
+
+{% if not show_pricing_section %}
+<div class="row mt-4">
+	<div class="col-md-4">
+		<label class="form-label">Currency:</label>
+		<div style="padding: 0.75rem; background-color: #e7f3ff; border: 1px solid #b8daff; border-radius: 3px;">
+			<strong style="font-size: 1.1rem;">{{ currency }}</strong>
+			<span style="color: #004085; margin-left: 0.5rem;">({{ currency_symbol }})</span>
+			<div style="font-size: 0.85rem; color: #004085; margin-top: 0.25rem;">
+				Commercial pricing will be requested later for this RFQ mode.
+			</div>
+		</div>
+		<input type="hidden" id="quotation_currency" value="{{ currency }}">
+	</div>
+	<div class="col-md-8">
+		<label for="terms" class="form-label">Notes / Terms:</label>
+		<textarea
+			class="form-control"
+			id="terms"
+			rows="3"
+			{% if has_submitted_quotation or is_expired %}readonly{% endif %}
+			style="{% if has_submitted_quotation or is_expired %}background-color: #e9ecef; cursor: not-allowed;{% endif %}"
+		>{% if has_submitted_quotation and submitted_quotation %}{{ submitted_quotation.terms or "" }}{% elif draft_quotation_data %}{{ draft_quotation_data.terms }}{% endif %}</textarea>
+	</div>
+</div>
+{% endif %}
+
 		<!-- Document Uploads -->
 		<div class="card mt-4 shadow-sm border-0">
 			<div class="card-header bg-white border-bottom pt-4 px-4">
 				<h5 class="mb-0 text-primary"><i class="fas fa-paperclip me-2"></i>Bid Attachments</h5>
-				<p class="text-muted small mt-1 mb-0">Please upload your technical and commercial documents in the respective sections below. Files in green are ready for submission.</p>
+				<p class="text-muted small mt-1 mb-0">
+					{% if rfq_request_mode == "Quotation Only" %}
+					No bid document upload is required for this quotation-only RFQ.
+					{% elif rfq_request_mode == "Staged RFP" %}
+					Upload the technical bid documents required for technical evaluation.
+					{% else %}
+					Upload the technical bid documents and any commercial supporting files for this double-envelope RFQ.
+					{% endif %}
+				</p>
 			</div>
 			<div class="card-body px-4 pb-4 bg-light">
 				<div class="row g-4">
-					<div class="col-md-6">
+					{% if show_technical_section %}
+					<div class="{% if show_commercial_doc_section %}col-md-6{% else %}col-md-12{% endif %}">
 						<div class="p-3 bg-white rounded-3 border h-100">
-							<h6 class="fw-bold mb-3 text-dark border-bottom pb-2">1. Technical Bid</h6>
+							<h6 class="fw-bold mb-3 text-dark border-bottom pb-2">Technical Bid</h6>
 							<p class="text-muted small mb-3">Upload technical specifications, drawings, and compliance documents.</p>
 							<div id="technical-docs-list" class="mb-3"></div>
 							{% if not has_submitted_quotation and not is_expired %}
@@ -373,16 +448,26 @@
 							{% endif %}
 						</div>
 					</div>
+					{% endif %}
+					{% if show_commercial_doc_section %}
 					<div class="col-md-6">
 						<div class="p-3 bg-white rounded-3 border h-100">
-							<h6 class="fw-bold mb-3 text-dark border-bottom pb-2">2. Commercial Bid</h6>
-							<p class="text-muted small mb-3">Upload pricing schedules and commercial terms.</p>
+							<h6 class="fw-bold mb-3 text-dark border-bottom pb-2">Commercial Supporting Documents</h6>
+							<p class="text-muted small mb-3">Upload pricing schedules and commercial terms if they are part of your envelope.</p>
 							<div id="commercial-docs-list" class="mb-3"></div>
 							{% if not has_submitted_quotation and not is_expired %}
 							<input type="file" id="commercial_bid_docs" class="form-control" multiple>
 							{% endif %}
 						</div>
 					</div>
+					{% endif %}
+					{% if not show_technical_section and not show_commercial_doc_section %}
+					<div class="col-md-12">
+						<div class="p-3 bg-white rounded-3 border">
+							<div style="color: var(--text-secondary); font-size: 0.95rem;">This RFQ mode does not require bid document uploads.</div>
+						</div>
+					</div>
+					{% endif %}
 				</div>
 			</div>
 		</div>
@@ -419,11 +504,15 @@
 	const csrfToken = "{{ csrf_token }}";
 	
 	// Draft quotation data if exists
-	const draftQuotation = {{ draft_quotation_data | tojson if draft_quotation_data else "null" }};
+	let draftQuotation = {{ draft_quotation_data | tojson if draft_quotation_data else "null" }};
 	const hasSubmittedQuotation = {{ "true" if has_submitted_quotation else "false" }};
 	const isExpired = {{ "true" if is_expired else "false" }};
 	const isReadOnly = hasSubmittedQuotation || isExpired;
 	const submittedQuotation = {{ submitted_quotation | tojson if submitted_quotation else "null" }};
+	const rfqRequestMode = "{{ rfq_request_mode or '' }}";
+	const showPricingSection = {{ "true" if show_pricing_section else "false" }};
+	const showTechnicalSection = {{ "true" if show_technical_section else "false" }};
+	const showCommercialDocSection = {{ "true" if show_commercial_doc_section else "false" }};
 	let technicalBidDocs = [];
 	let commercialBidDocs = [];
 	let technicalPond = null;
@@ -512,8 +601,9 @@
 	
 	function loadDraftQuotationData(draftData) {
 		// Load terms
-		if (draftData.terms) {
-			document.getElementById('terms').value = draftData.terms;
+		const termsField = document.getElementById('terms');
+		if (draftData.terms && termsField) {
+			termsField.value = draftData.terms;
 		}
 		
 		// Load currency if available in draft
@@ -545,6 +635,46 @@
 		commercialBidDocs = normalizeDocList(draftData.commercial_bid_docs);
 		renderDocList('technical-docs-list', technicalBidDocs, isReadOnly, 'technical');
 		renderDocList('commercial-docs-list', commercialBidDocs, isReadOnly, 'commercial');
+	}
+
+	function getDraftTerms() {
+		const field = document.getElementById('terms');
+		return field ? field.value : '';
+	}
+
+	function collectQuotationItems() {
+		const items = [];
+		if (showPricingSection) {
+			document.querySelectorAll('.rfq-item').forEach(item => {
+				const idx = parseInt(item.dataset.itemIdx);
+				const qtyInput = document.getElementById(`qty-${idx}`);
+				const rateInput = document.getElementById(`rate-${idx}`);
+				const qty = parseFloat(qtyInput.value) || 0;
+				const rate = parseFloat(rateInput.value) || 0;
+
+				if (qty > 0 && rate > 0) {
+					const itemData = JSON.parse(document.querySelector(`.rfq-item-data[data-idx="${idx}"]`).value);
+					itemData.qty = qty;
+					itemData.rate = rate;
+					itemData.amount = qty * rate;
+					itemData.stock_qty = qty * (itemData.conversion_factor || 1);
+					items.push(itemData);
+				}
+			});
+			return items;
+		}
+
+		document.querySelectorAll('.rfq-item-data').forEach(input => {
+			const itemData = JSON.parse(input.value);
+			const qty = parseFloat(itemData.qty) || 0;
+			if (qty <= 0) return;
+			itemData.qty = qty;
+			itemData.rate = 0;
+			itemData.amount = 0;
+			itemData.stock_qty = qty * (itemData.conversion_factor || 1);
+			items.push(itemData);
+		});
+		return items;
 	}
 	
 	function loadDraftQuotation(quotationName) {
@@ -877,20 +1007,27 @@ function calculateGrandTotal() {
 				return;
 			}
 
-			// Validate form (only rate, quantity is readonly)
-			let isValid = true;
-			document.querySelectorAll('.rfq-rate').forEach(input => {
-				const val = parseFloat(input.value);
-				if (isNaN(val) || val < 0) {
-					isValid = false;
-					input.classList.add('is-invalid');
-				} else {
-					input.classList.remove('is-invalid');
-				}
-			});
+			// Validate form by RFQ mode
+			if (showPricingSection) {
+				let isValid = true;
+				document.querySelectorAll('.rfq-rate').forEach(input => {
+					const val = parseFloat(input.value);
+					if (isNaN(val) || val < 0) {
+						isValid = false;
+						input.classList.add('is-invalid');
+					} else {
+						input.classList.remove('is-invalid');
+					}
+				});
 
-			if (!isValid) {
-				showAlert('Please fill in all rate fields with valid values', 'danger');
+				if (!isValid) {
+					showAlert('Please fill in all rate fields with valid values', 'danger');
+					return;
+				}
+			}
+
+			if (showTechnicalSection && technicalBidDocs.length === 0) {
+				showAlert('Please upload at least one technical bid document before submitting.', 'danger');
 				return;
 			}
 
@@ -907,30 +1044,12 @@ function calculateGrandTotal() {
 				company: rfqData.company,
 				currency: selectedCurrency,
 				buying_price_list: rfqData.buying_price_list,
-				terms: document.getElementById('terms').value,
+				terms: getDraftTerms(),
 				technical_bid_docs: technicalBidDocs,
 				commercial_bid_docs: commercialBidDocs,
 				rfq_name: "{{ doc.name }}",
-				items: []
+				items: collectQuotationItems()
 			};
-
-		// Collect items
-		document.querySelectorAll('.rfq-item').forEach(item => {
-			const idx = parseInt(item.dataset.itemIdx);
-			const qtyInput = document.getElementById(`qty-${idx}`);
-			const rateInput = document.getElementById(`rate-${idx}`);
-			const qty = parseFloat(qtyInput.value) || 0;
-			const rate = parseFloat(rateInput.value) || 0;
-			
-			if (qty > 0 && rate > 0) {
-				const itemData = JSON.parse(document.querySelector(`.rfq-item-data[data-idx="${idx}"]`).value);
-				itemData.qty = qty;
-				itemData.rate = rate;
-				itemData.amount = qty * rate;
-				itemData.stock_qty = qty * (itemData.conversion_factor || 1);
-				quotationData.items.push(itemData);
-			}
-		});
 
 			if (quotationData.items.length === 0) {
 				isSubmitting = false;
@@ -938,7 +1057,7 @@ function calculateGrandTotal() {
 					submitBtn.disabled = false;
 					submitBtn.textContent = 'Make Quotation';
 				}
-				showAlert('Please enter a rate greater than zero for at least one item', 'danger');
+				showAlert(showPricingSection ? 'Please enter a rate greater than zero for at least one item' : 'This technical submission must keep the RFQ item scope.', 'danger');
 				return;
 			}
 
@@ -1040,30 +1159,12 @@ function calculateGrandTotal() {
 			company: rfqData.company,
 			currency: selectedCurrency,
 			buying_price_list: rfqData.buying_price_list,
-			terms: document.getElementById('terms').value,
+			terms: getDraftTerms(),
 			technical_bid_docs: technicalBidDocs,
 			commercial_bid_docs: commercialBidDocs,
 			rfq_name: "{{ doc.name }}", // Include RFQ name for draft lookup
-			items: []
+			items: collectQuotationItems()
 		};
-
-		// Collect items
-		document.querySelectorAll('.rfq-item').forEach(item => {
-			const idx = parseInt(item.dataset.itemIdx);
-			const qtyInput = document.getElementById(`qty-${idx}`);
-			const rateInput = document.getElementById(`rate-${idx}`);
-			const qty = parseFloat(qtyInput.value) || 0;
-			const rate = parseFloat(rateInput.value) || 0;
-			
-			if (qty > 0 && rate >= 0) {  // Allow rate = 0 for draft
-				const itemData = JSON.parse(document.querySelector(`.rfq-item-data[data-idx="${idx}"]`).value);
-				itemData.qty = qty;
-				itemData.rate = rate;
-				itemData.amount = qty * rate;
-				itemData.stock_qty = qty * (itemData.conversion_factor || 1);
-				quotationData.items.push(itemData);
-			}
-		});
 
 		// Check if updating existing draft
 		const draftName = draftQuotation ? draftQuotation.name : null;
@@ -1128,8 +1229,7 @@ function calculateGrandTotal() {
 					if (draftQuotation) {
 						draftQuotation.name = data.message.quotation_name;
 					} else {
-						// Create draftQuotation object if it doesn't exist
-						window.draftQuotation = { name: data.message.quotation_name };
+						draftQuotation = { name: data.message.quotation_name };
 					}
 					setTimeout(function() {
 						window.location.href = `/rfq_detail?name={{ doc.name }}&draft=${encodeURIComponent(data.message.quotation_name)}`;

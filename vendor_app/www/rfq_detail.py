@@ -100,6 +100,7 @@ def get_context(context):
 	
 	# Get RFQ document
 	rfq_doc = frappe.get_doc("Request for Quotation", rfq_name)
+	rfq_request_mode = (rfq_doc.get("rfq_request_mode") or "").strip()
 	
 	# Get supplier details
 	supplier_doc = frappe.get_doc("Supplier", supplier)
@@ -273,6 +274,10 @@ def get_context(context):
 				add_draft_item(draft_quotation_data["items"], draft_quotation_items_map, item)
 	
 	context.doc = rfq_doc
+	context.rfq_request_mode = rfq_request_mode
+	context.show_pricing_section = rfq_request_mode in ("Quotation Only", "Double Envelope")
+	context.show_technical_section = rfq_request_mode in ("Staged RFP", "Double Envelope")
+	context.show_commercial_doc_section = rfq_request_mode == "Double Envelope"
 	context.supplier = supplier
 	context.rfq_attachments = _get_rfq_attachments(rfq_name)
 	context.currency = currency

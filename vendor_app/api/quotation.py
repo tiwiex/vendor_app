@@ -45,6 +45,24 @@ def _get_rfq_currency_context(rfq_name, fallback_currency=None):
 	}
 
 
+def _get_rfq_request_mode(rfq_name):
+	if not rfq_name or not frappe.db.has_column("Request for Quotation", "rfq_request_mode"):
+		return ""
+	return (frappe.db.get_value("Request for Quotation", rfq_name, "rfq_request_mode") or "").strip()
+
+
+def _requires_pricing_submission(request_mode):
+	return request_mode in {"Quotation Only", "Double Envelope"}
+
+
+def _requires_technical_docs(request_mode):
+	return request_mode in {"Staged RFP", "Double Envelope"}
+
+
+def _supports_commercial_doc_uploads(request_mode):
+	return request_mode == "Double Envelope"
+
+
 def _apply_rfq_currency_context(sq_doc, rfq_name):
 	context = _get_rfq_currency_context(rfq_name, sq_doc.get("currency"))
 	if context.get("currency"):
@@ -52,6 +70,110 @@ def _apply_rfq_currency_context(sq_doc, rfq_name):
 	sq_doc.conversion_rate = context.get("conversion_rate") or 1.0
 	if sq_doc.meta.has_field("plc_conversion_rate"):
 		sq_doc.plc_conversion_rate = context.get("plc_conversion_rate") or sq_doc.conversion_rate
+
+
+def _normalize_bid_doc_payload(docs):
+	normalized = []
+	seen = set()
+	for doc in (docs or []):
+		if not doc or not isinstance(doc, dict):
+			continue
+		file_url = (doc.get("url") or "").strip()
+		document_name = (doc.get("name") or "").strip()
+		if not file_url:
+			continue
+		key = (file_url, document_name)
+		if key in seen:
+			continue
+		seen.add(key)
+		normalized.append(
+			{
+				"name": document_name or file_url.split("/")[-1],
+				"url": file_url,
+				"size": doc.get("size") or "",
+			}
+		)
+	return normalized
+
+
+def _sync_bid_docs(sq_doc, fieldname, docs):
+	existing_rows = list(sq_doc.get(fieldname) or [])
+	existing_by_url = {}
+	for row in existing_rows:
+		if row.file_url and row.file_url not in existing_by_url:
+			existing_by_url[row.file_url] = row
+
+	sq_doc.set(fieldname, [])
+	for doc in _normalize_bid_doc_payload(docs):
+		existing = existing_by_url.get(doc["url"])
+		sq_doc.append(
+			fieldname,
+			{
+				"document_name": doc["name"],
+				"file_url": doc["url"],
+				"file_size": doc["size"] or (existing.file_size if existing else ""),
+				"uploaded_on": (existing.uploaded_on if existing else get_datetime()),
+			},
+		)
+
+
+def _append_supplier_quotation_items(sq_doc, items, supplier, rfq_name, request_mode, include_zero_rate=False):
+	sq_doc.items = []
+	for item_data in items or []:
+		qty = flt(item_data.get("qty"))
+		rate = flt(item_data.get("rate"))
+		if qty <= 0:
+			continue
+		if not include_zero_rate and _requires_pricing_submission(request_mode) and rate <= 0:
+			continue
+		sq_doc.append(
+			"items",
+			{
+				"item_code": item_data.get("item_code"),
+				"item_name": item_data.get("item_name"),
+				"description": item_data.get("description", ""),
+				"qty": qty,
+				"rate": rate,
+				"uom": item_data.get("uom"),
+				"conversion_factor": item_data.get("conversion_factor", 1),
+				"stock_qty": item_data.get("stock_qty", qty * item_data.get("conversion_factor", 1)),
+				"warehouse": item_data.get("warehouse", ""),
+				"material_request": item_data.get("material_request", ""),
+				"material_request_item": item_data.get("material_request_item", ""),
+				"request_for_quotation_item": item_data.get("name"),
+				"request_for_quotation": rfq_name,
+				"supplier_part_no": frappe.db.get_value(
+					"Item Supplier",
+					{"parent": item_data.get("item_code"), "supplier": supplier},
+					"supplier_part_no",
+				)
+				or "",
+			},
+		)
+
+
+def _validate_mode_specific_submission(quotation_data, rfq_name):
+	request_mode = _get_rfq_request_mode(rfq_name)
+	items = quotation_data.get("items") or []
+	technical_docs = _normalize_bid_doc_payload(quotation_data.get("technical_bid_docs"))
+	commercial_docs = _normalize_bid_doc_payload(quotation_data.get("commercial_bid_docs"))
+
+	if _requires_pricing_submission(request_mode):
+		priced_items = [item for item in items if flt(item.get("qty")) > 0 and flt(item.get("rate")) > 0]
+		if not priced_items:
+			frappe.throw(_("Enter a quotation rate greater than zero for at least one RFQ item before submitting."))
+	else:
+		scoped_items = [item for item in items if flt(item.get("qty")) > 0]
+		if not scoped_items:
+			frappe.throw(_("This technical submission must retain the RFQ item scope before it can be submitted."))
+
+	if _requires_technical_docs(request_mode) and not technical_docs:
+		frappe.throw(_("Upload at least one technical bid document before submitting this RFQ response."))
+
+	if not _supports_commercial_doc_uploads(request_mode):
+		quotation_data["commercial_bid_docs"] = []
+
+	return request_mode
 
 
 def _count_supplier_rfq_quotations(supplier, rfq_name, exclude_quotation=None):
@@ -176,6 +298,7 @@ def create_and_submit_quotation(quotation_data):
 		validate_user_can_act_for_supplier(supplier)
 		_validate_rfq_submission_window(rfq_name)
 		_validate_rfq_portal_submission(rfq_name, supplier)
+		request_mode = _validate_mode_specific_submission(quotation_data, rfq_name)
 
 		# Get currency if not provided
 		fallback_currency = quotation_data.get("currency") or get_party_account_currency(
@@ -206,49 +329,20 @@ def create_and_submit_quotation(quotation_data):
 			"terms": quotation_data.get("terms", ""),
 		})
 		
-		# Add items
-		for item_data in quotation_data.get("items", []):
-			if item_data.get("qty", 0) > 0:
-				sq_doc.append("items", {
-					"item_code": item_data.get("item_code"),
-					"item_name": item_data.get("item_name"),
-					"description": item_data.get("description", ""),
-					"qty": item_data.get("qty"),
-					"rate": item_data.get("rate"),
-					"uom": item_data.get("uom"),
-					"conversion_factor": item_data.get("conversion_factor", 1),
-					"stock_qty": item_data.get("stock_qty", item_data.get("qty") * item_data.get("conversion_factor", 1)),
-					"warehouse": item_data.get("warehouse", ""),
-					"material_request": item_data.get("material_request", ""),
-					"material_request_item": item_data.get("material_request_item", ""),
-					"request_for_quotation_item": item_data.get("name"),
-					"request_for_quotation": item_data.get("parent"),
-					"supplier_part_no": frappe.db.get_value(
-						"Item Supplier",
-						{"parent": item_data.get("item_code"), "supplier": quotation_data.get("supplier")},
-						"supplier_part_no"
-					) or "",
-				})
-		
-		# Add technical bid documents to child table
-		for doc in quotation_data.get("technical_bid_docs", []):
-			if doc and isinstance(doc, dict):
-				sq_doc.append("technical_bid_docs", {
-					"document_name": doc.get("name"),
-					"file_url": doc.get("url"),
-					"file_size": doc.get("size"),
-					"uploaded_on": get_datetime()
-				})
-		
-		# Add commercial bid documents to child table
-		for doc in quotation_data.get("commercial_bid_docs", []):
-			if doc and isinstance(doc, dict):
-				sq_doc.append("commercial_bid_docs", {
-					"document_name": doc.get("name"),
-					"file_url": doc.get("url"),
-					"file_size": doc.get("size"),
-					"uploaded_on": get_datetime()
-				})
+		_append_supplier_quotation_items(
+			sq_doc,
+			quotation_data.get("items"),
+			supplier,
+			rfq_name,
+			request_mode,
+			include_zero_rate=not _requires_pricing_submission(request_mode),
+		)
+		_sync_bid_docs(sq_doc, "technical_bid_docs", quotation_data.get("technical_bid_docs"))
+		_sync_bid_docs(
+			sq_doc,
+			"commercial_bid_docs",
+			quotation_data.get("commercial_bid_docs") if _supports_commercial_doc_uploads(request_mode) else [],
+		)
 		
 		_apply_rfq_opening_status(sq_doc, rfq_name)
 		_apply_rfq_title_to_supplier_quotation(sq_doc, rfq_name)
@@ -301,6 +395,7 @@ def create_draft_quotation(quotation_data):
 		rfq_name = quotation_data.get("rfq_name")
 		supplier = quotation_data.get("supplier")
 		validate_user_can_act_for_supplier(supplier)
+		request_mode = _get_rfq_request_mode(rfq_name)
 		
 		# Check if a draft quotation already exists for this RFQ and supplier
 		existing_draft = None
@@ -334,53 +429,20 @@ def create_draft_quotation(quotation_data):
 			_apply_rfq_currency_context(sq_doc, rfq_name)
 			sq_doc.valid_till = _get_supplier_quotation_valid_till(quotation_data)
 			_apply_rfq_title_to_supplier_quotation(sq_doc, rfq_name)
-			sq_doc.items = []  # Clear existing items to re-add
-			sq_doc.technical_bid_docs = []  # Clear existing docs
-			sq_doc.commercial_bid_docs = []  # Clear existing docs
-			
-			# Add/update items
-			for item_data in quotation_data.get("items", []):
-				# For drafts, include all items even if rate is 0
-				sq_doc.append("items", {
-					"item_code": item_data.get("item_code"),
-					"item_name": item_data.get("item_name"),
-					"description": item_data.get("description", ""),
-					"qty": item_data.get("qty"),
-					"rate": item_data.get("rate"),
-					"uom": item_data.get("uom"),
-					"conversion_factor": item_data.get("conversion_factor", 1),
-					"stock_qty": item_data.get("stock_qty", item_data.get("qty") * item_data.get("conversion_factor", 1)),
-					"warehouse": item_data.get("warehouse", ""),
-					"material_request": item_data.get("material_request", ""),
-					"material_request_item": item_data.get("material_request_item", ""),
-					"request_for_quotation_item": item_data.get("name"),
-					"request_for_quotation": rfq_name,
-					"supplier_part_no": frappe.db.get_value(
-						"Item Supplier",
-						{"parent": item_data.get("item_code"), "supplier": supplier},
-						"supplier_part_no"
-					) or "",
-				})
-			
-			# Add technical bid documents to child table
-			for doc in quotation_data.get("technical_bid_docs", []):
-				if doc and isinstance(doc, dict):
-					sq_doc.append("technical_bid_docs", {
-						"document_name": doc.get("name"),
-						"file_url": doc.get("url"),
-						"file_size": doc.get("size"),
-						"uploaded_on": get_datetime()
-					})
-			
-			# Add commercial bid documents to child table
-			for doc in quotation_data.get("commercial_bid_docs", []):
-				if doc and isinstance(doc, dict):
-					sq_doc.append("commercial_bid_docs", {
-						"document_name": doc.get("name"),
-						"file_url": doc.get("url"),
-						"file_size": doc.get("size"),
-						"uploaded_on": get_datetime()
-					})
+			_append_supplier_quotation_items(
+				sq_doc,
+				quotation_data.get("items"),
+				supplier,
+				rfq_name,
+				request_mode,
+				include_zero_rate=True,
+			)
+			_sync_bid_docs(sq_doc, "technical_bid_docs", quotation_data.get("technical_bid_docs"))
+			_sync_bid_docs(
+				sq_doc,
+				"commercial_bid_docs",
+				quotation_data.get("commercial_bid_docs") if _supports_commercial_doc_uploads(request_mode) else [],
+			)
 			
 			sq_doc.flags.ignore_permissions = True
 			sq_doc.run_method("set_missing_values")
@@ -421,49 +483,20 @@ def create_draft_quotation(quotation_data):
 		})
 		_apply_rfq_title_to_supplier_quotation(sq_doc, rfq_name)
 		
-		# Add items
-		for item_data in quotation_data.get("items", []):
-			# For drafts, include all items even if rate is 0
-			sq_doc.append("items", {
-				"item_code": item_data.get("item_code"),
-				"item_name": item_data.get("item_name"),
-				"description": item_data.get("description", ""),
-				"qty": item_data.get("qty"),
-				"rate": item_data.get("rate"),
-				"uom": item_data.get("uom"),
-				"conversion_factor": item_data.get("conversion_factor", 1),
-				"stock_qty": item_data.get("stock_qty", item_data.get("qty") * item_data.get("conversion_factor", 1)),
-				"warehouse": item_data.get("warehouse", ""),
-				"material_request": item_data.get("material_request", ""),
-				"material_request_item": item_data.get("material_request_item", ""),
-				"request_for_quotation_item": item_data.get("name"),
-				"request_for_quotation": rfq_name,
-				"supplier_part_no": frappe.db.get_value(
-					"Item Supplier",
-					{"parent": item_data.get("item_code"), "supplier": supplier},
-					"supplier_part_no"
-				) or "",
-			})
-		
-		# Add technical bid documents to child table
-		for doc in quotation_data.get("technical_bid_docs", []):
-			if doc and isinstance(doc, dict):
-				sq_doc.append("technical_bid_docs", {
-					"document_name": doc.get("name"),
-					"file_url": doc.get("url"),
-					"file_size": doc.get("size"),
-					"uploaded_on": get_datetime()
-				})
-		
-		# Add commercial bid documents to child table
-		for doc in quotation_data.get("commercial_bid_docs", []):
-			if doc and isinstance(doc, dict):
-				sq_doc.append("commercial_bid_docs", {
-					"document_name": doc.get("name"),
-					"file_url": doc.get("url"),
-					"file_size": doc.get("size"),
-					"uploaded_on": get_datetime()
-				})
+		_append_supplier_quotation_items(
+			sq_doc,
+			quotation_data.get("items"),
+			supplier,
+			rfq_name,
+			request_mode,
+			include_zero_rate=True,
+		)
+		_sync_bid_docs(sq_doc, "technical_bid_docs", quotation_data.get("technical_bid_docs"))
+		_sync_bid_docs(
+			sq_doc,
+			"commercial_bid_docs",
+			quotation_data.get("commercial_bid_docs") if _supports_commercial_doc_uploads(request_mode) else [],
+		)
 		
 		# Set missing values
 		sq_doc.flags.ignore_permissions = True
@@ -510,6 +543,7 @@ def update_draft_quotation(quotation_name, quotation_data):
 				if item.request_for_quotation:
 					rfq_name = item.request_for_quotation
 					break
+		request_mode = _get_rfq_request_mode(rfq_name)
 		
 		# Check if it's a draft
 		if sq_doc.docstatus != 0:
@@ -526,53 +560,20 @@ def update_draft_quotation(quotation_name, quotation_data):
 		sq_doc.valid_till = quotation_data.get("valid_till") or sq_doc.valid_till or _get_supplier_quotation_valid_till(quotation_data)
 		_apply_rfq_title_to_supplier_quotation(sq_doc, rfq_name)
 		
-		# Clear existing items and docs and add new ones
-		sq_doc.items = []
-		sq_doc.technical_bid_docs = []
-		sq_doc.commercial_bid_docs = []
-		
-		for item_data in quotation_data.get("items", []):
-			# For drafts, include all items even if rate is 0
-			sq_doc.append("items", {
-				"item_code": item_data.get("item_code"),
-				"item_name": item_data.get("item_name"),
-				"description": item_data.get("description", ""),
-				"qty": item_data.get("qty"),
-				"rate": item_data.get("rate"),
-				"uom": item_data.get("uom"),
-				"conversion_factor": item_data.get("conversion_factor", 1),
-				"stock_qty": item_data.get("stock_qty", item_data.get("qty") * item_data.get("conversion_factor", 1)),
-				"warehouse": item_data.get("warehouse", ""),
-				"material_request": item_data.get("material_request", ""),
-				"material_request_item": item_data.get("material_request_item", ""),
-				"request_for_quotation_item": item_data.get("name"),
-				"request_for_quotation": quotation_data.get("rfq_name") or item_data.get("parent"),
-				"supplier_part_no": frappe.db.get_value(
-					"Item Supplier",
-					{"parent": item_data.get("item_code"), "supplier": sq_doc.supplier},
-					"supplier_part_no"
-				) or "",
-			})
-		
-		# Add technical bid documents to child table
-		for doc in quotation_data.get("technical_bid_docs", []):
-			if doc and isinstance(doc, dict):
-				sq_doc.append("technical_bid_docs", {
-					"document_name": doc.get("name"),
-					"file_url": doc.get("url"),
-					"file_size": doc.get("size"),
-					"uploaded_on": get_datetime()
-				})
-		
-		# Add commercial bid documents to child table
-		for doc in quotation_data.get("commercial_bid_docs", []):
-			if doc and isinstance(doc, dict):
-				sq_doc.append("commercial_bid_docs", {
-					"document_name": doc.get("name"),
-					"file_url": doc.get("url"),
-					"file_size": doc.get("size"),
-					"uploaded_on": get_datetime()
-				})
+		_append_supplier_quotation_items(
+			sq_doc,
+			quotation_data.get("items"),
+			sq_doc.supplier,
+			quotation_data.get("rfq_name") or rfq_name,
+			request_mode,
+			include_zero_rate=True,
+		)
+		_sync_bid_docs(sq_doc, "technical_bid_docs", quotation_data.get("technical_bid_docs"))
+		_sync_bid_docs(
+			sq_doc,
+			"commercial_bid_docs",
+			quotation_data.get("commercial_bid_docs") if _supports_commercial_doc_uploads(request_mode) else [],
+		)
 		
 		# Set missing values and save
 		sq_doc.flags.ignore_permissions = True
@@ -621,9 +622,28 @@ def submit_draft_quotation(quotation_name):
 				break
 
 		_validate_rfq_portal_submission(rfq_name, sq_doc.supplier, exclude_quotation=sq_doc.name)
+		request_mode = _validate_mode_specific_submission(
+			{
+				"items": [
+					{"qty": item.qty, "rate": item.rate}
+					for item in (sq_doc.items or [])
+				],
+				"technical_bid_docs": [
+					{"name": row.document_name, "url": row.file_url, "size": row.file_size}
+					for row in (sq_doc.get("technical_bid_docs") or [])
+				],
+				"commercial_bid_docs": [
+					{"name": row.document_name, "url": row.file_url, "size": row.file_size}
+					for row in (sq_doc.get("commercial_bid_docs") or [])
+				],
+			},
+			rfq_name,
+		)
 		_apply_rfq_opening_status(sq_doc, rfq_name)
 		_apply_rfq_title_to_supplier_quotation(sq_doc, rfq_name)
 		_apply_rfq_currency_context(sq_doc, rfq_name)
+		if not _supports_commercial_doc_uploads(request_mode):
+			_sync_bid_docs(sq_doc, "commercial_bid_docs", [])
 
 		# Submit the quotation
 		sq_doc.flags.ignore_permissions = True
