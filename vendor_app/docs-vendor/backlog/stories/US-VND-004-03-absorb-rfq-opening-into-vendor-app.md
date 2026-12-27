@@ -57,6 +57,6 @@
 
 ## Completion evidence
 
-- Pull request: Not opened
+- Pull request: https://github.com/tiwiex/vendor_app/pull/1
 - Verification summary: Opening DocTypes and fields are present on `dev-ingentia.erpnow.com.ng` after migrate. Seven ownership and sealing tests passed. Desk review is pending login, and the development site currently has no RFQs or Supplier Quotations. Build log: [2026-12-27-us-vnd-004-03-absorb-rfq-opening.md](../../build-logs/2026-12-27-us-vnd-004-03-absorb-rfq-opening.md)
 - Follow-up work: desk review of opening screens; uninstall `rfq_opening_process` only on sites that still have it, after a data migration.

@@ -8,7 +8,7 @@
 | Epic | `EPIC-VND-004` |
 | Requirements | `CP-X05`, `CP-X02`, `CP-X08` |
 | Branch | `story/us-vnd-002-07-console-watch-and-requisition-naming` |
-| Pull request | Not opened |
+| Pull request | https://github.com/tiwiex/vendor_app/pull/1 |
 | Status | In progress |
 
 ## Intended outcome

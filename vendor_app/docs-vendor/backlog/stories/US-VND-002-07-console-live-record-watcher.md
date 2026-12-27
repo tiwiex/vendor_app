@@ -56,6 +56,6 @@
 
 ## Completion evidence
 
-- Pull request: Not opened
+- Pull request: https://github.com/tiwiex/vendor_app/pull/1
 - Verification summary: Console subscription checks passed, and a new requisition previously appeared on the open console without a manual refresh. Source Items preservation was not rechecked later.
 - Follow-up work: Recheck Source Items selection during a silent refresh.

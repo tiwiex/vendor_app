@@ -57,6 +57,6 @@
 
 ## Completion evidence
 
-- Pull request: Not opened
+- Pull request: https://github.com/tiwiex/vendor_app/pull/1
 - Verification summary: Restore created the documented test users. Vendor Settings showed the new access tabs. `vendor.cp@ingentia.test` opened C&P Console and `supplier.a@ingentia.test` opened the supplier RFQ portal.
 - Follow-up work: Recovering the original lost test emails is no longer possible from the available backup.

@@ -57,6 +57,6 @@
 
 ## Completion evidence
 
-- Pull request: Not opened
+- Pull request: https://github.com/tiwiex/vendor_app/pull/1
 - Verification summary: Existing form title read Requisition, new form defaulted to `REQ-.YYYY.-`, and `MAT-MR-2026-00001` kept its original name.
 - Follow-up work:
