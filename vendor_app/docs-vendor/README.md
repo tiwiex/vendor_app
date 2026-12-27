@@ -11,6 +11,9 @@ The intent is simple:
 
 ## Recommended working set
 
+Web access on a site with Vendor App installed: `/cp_implementation_plan`. On the Ingentia development site: `https://dev.ingentia.erpnow.com.ng/cp_implementation_plan`. Existing site login and access rules apply. Use **Print / Save PDF** on the page to export it.
+
+- [C&P implementation plan](planning/cp-implementation-plan.md): indicative 12-week completion and rollout plan with weekly Gantt, owners, dependencies and acceptance gates; also available as [printable HTML](planning/cp-implementation-plan.html) and [PDF](planning/cp-implementation-plan.pdf)
 - [PRD.md](PRD.md): product direction, scope, goals, users, and delivery principles
 - [DEVELOPMENT_PROCESS.md](DEVELOPMENT_PROCESS.md): how work should move from requirement to branch to evidence
 - [backlog/README.md](backlog/README.md): backlog model, traceability, and branch naming
