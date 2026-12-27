@@ -1,4 +1,6 @@
+import glob
 import json
+import os
 import re
 from collections import Counter
 
@@ -10,6 +12,8 @@ from vendor_app.api.sourcing import consolidate_rfq_items, get_rfq_qty_by_mr_ite
 
 
 ADMIN_ROLES = {"System Manager", "Purchase Manager"}
+STORY_STATES = ("Proposed", "Ready", "In progress", "In review", "Done", "Blocked")
+FINAL_APPROVAL_TODO_PREFIX = "Complete final technical approval for evaluation"
 VENDOR_CONSOLE_ROLES = {
     "Vendor C&P Officer",
     "Vendor Evaluator",
@@ -111,7 +115,7 @@ DEFAULT_CONSOLE_PERMISSIONS = [
 
 
 @frappe.whitelist()
-def send_rfq_supplier_emails(rfq_name):
+def send_rfq_supplier_emails(rfq_name, force=False):
     """Send RFQ emails to managed Supplier portal users only.
 
     ERPNext's standard RFQ sender creates Website Users and appends the supplier-row
@@ -126,24 +130,34 @@ def send_rfq_supplier_emails(rfq_name):
     if rfq.docstatus != 1:
         frappe.throw(_("RFQ must be submitted before supplier emails can be sent."))
 
-    expected_suppliers = [row.supplier for row in rfq.suppliers if row.supplier and row.send_email and not row.email_sent]
+    force = cint(force)
+    use_fallback_email = not rfq.get("email_template")
+    should_ignore_sent_flag = force or use_fallback_email
+    expected_suppliers = [
+        row.supplier
+        for row in rfq.suppliers
+        if row.supplier and row.send_email and (should_ignore_sent_flag or not row.email_sent)
+    ]
     recipient_map = _get_rfq_supplier_portal_recipients(rfq)
     _validate_rfq_supplier_recipient_map(expected_suppliers, recipient_map)
 
     link = rfq.get_link()
     sent_suppliers = []
     for rfq_supplier in rfq.suppliers:
-        if not rfq_supplier.send_email or rfq_supplier.email_sent:
+        if not rfq_supplier.send_email or (rfq_supplier.email_sent and not should_ignore_sent_flag):
             continue
         recipients = recipient_map.get(rfq_supplier.supplier) or []
         if not recipients:
             continue
 
-        mail_row = frappe._dict(rfq_supplier.as_dict())
-        mail_row.email_id = recipients
-        rfq.validate_email_id(mail_row)
-        rfq.update_supplier_part_no(rfq_supplier.supplier)
-        rfq.supplier_rfq_mail(mail_row, "", link)
+        if use_fallback_email:
+            _send_fallback_rfq_supplier_email(rfq, rfq_supplier, recipients, link)
+        else:
+            mail_row = frappe._dict(rfq_supplier.as_dict())
+            mail_row.email_id = recipients
+            rfq.validate_email_id(mail_row)
+            rfq.update_supplier_part_no(rfq_supplier.supplier)
+            rfq.supplier_rfq_mail(mail_row, "", link)
         rfq_supplier.email_sent = 1
         rfq_supplier.save(ignore_permissions=True)
         sent_suppliers.append(rfq_supplier.supplier)
@@ -205,12 +219,90 @@ def _validate_rfq_supplier_recipient_map(expected_suppliers, recipient_map):
 
 
 def handle_rfq_submit(doc, method=None):
-    send_rfq_supplier_emails(doc.name)
+    send_rfq_supplier_emails(doc.name, force=not doc.get("email_template"))
+
+
+def _send_fallback_rfq_supplier_email(rfq, rfq_supplier, recipients, link):
+    title = rfq.get("rfq_title") or rfq.get("title") or rfq.name
+    frappe.sendmail(
+        recipients=recipients,
+        subject=_("Request for Quotation {0}: {1}").format(rfq.name, title),
+        message=_get_fallback_rfq_supplier_email_message(rfq, rfq_supplier, link),
+        reference_doctype=rfq.doctype,
+        reference_name=rfq.name,
+        now=False,
+    )
+
+
+def _get_fallback_rfq_supplier_email_message(rfq, rfq_supplier, link):
+    title = rfq.get("rfq_title") or rfq.get("title") or rfq.name
+    closing = " ".join(
+        part
+        for part in [str(rfq.get("closing_date") or "").strip(), str(rfq.get("closing_time") or "").strip()]
+        if part
+    ) or "-"
+    detail_rows = _get_email_detail_rows(
+        [
+            (_("RFQ"), escape_html(rfq.name)),
+            (_("Title"), escape_html(title)),
+            (_("Company"), escape_html(rfq.get("company") or "")),
+            (_("Currency"), escape_html(rfq.get("currency") or "")),
+            (_("Closing"), escape_html(closing)),
+            (_("Supplier"), escape_html(rfq_supplier.supplier_name or rfq_supplier.supplier or "")),
+        ]
+    )
+    return """
+        <p>{greeting}</p>
+        <p>{intro}</p>
+
+        <p>
+            <a href="{link}" style="background:#0f62fe;border-radius:4px;color:#fff;display:inline-block;font-weight:600;padding:10px 14px;text-decoration:none;">
+                {open_rfq}
+            </a>
+        </p>
+
+        <table style="border-collapse:collapse;margin:16px 0;width:100%;">
+            <tbody>{detail_rows}</tbody>
+        </table>
+
+        <p style="font-weight:600;margin:16px 0 8px;">{instructions_heading}</p>
+        <ol style="margin-top:0;padding-left:20px;">
+            <li>{instruction_open}</li>
+            <li>{instruction_review}</li>
+            <li>{instruction_submit}</li>
+            <li>{instruction_deadline}</li>
+        </ol>
+    """.format(
+        greeting=_("Hello,"),
+        intro=_("You have been invited to submit a quotation for this Request for Quotation."),
+        link=escape_html(link),
+        open_rfq=_("Open RFQ"),
+        detail_rows=detail_rows,
+        instructions_heading=_("Supplier instructions"),
+        instruction_open=_("Open the RFQ link and sign in with your supplier portal account."),
+        instruction_review=_("Review the RFQ details, requested items, requirements, and any attached documents."),
+        instruction_submit=_("Save a draft if needed, then submit your technical and commercial bid before the RFQ closes."),
+        instruction_deadline=_("Late submissions cannot be accepted after the closing date and time."),
+    )
+
+
+def _get_email_detail_rows(rows):
+    cell_label_style = "border:1px solid #d9e2ec;background:#f6f8fa;font-weight:600;padding:8px;width:220px;"
+    cell_value_style = "border:1px solid #d9e2ec;padding:8px;"
+    return "".join(
+        '<tr><td style="{0}">{1}</td><td style="{2}">{3}</td></tr>'.format(
+            cell_label_style,
+            escape_html(label),
+            cell_value_style,
+            value or "-",
+        )
+        for label, value in rows
+    )
 
 
 def _create_rfq_opening_tasks_if_needed(rfq):
     try:
-        from rfq_opening_process.rfq_opening_process.doctype.request_for_quotation.request_for_quotation import (
+        from vendor_app.vendor_app.doctype.request_for_quotation.request_for_quotation import (
             create_quote_or_bid_opening,
             skip_supplier_quotation_opening_by_committee,
         )
@@ -228,17 +320,36 @@ def get_console_data(company=None):
     if not _has_console_access():
         frappe.throw(_("You do not have permission to access the C&P Console."))
 
-    rfqs = _get_recent_rfqs(company)
-    requisitions = _get_recent_requisitions(company)
-    supplier_quotations = _get_recent_supplier_quotations(company)
-    purchase_orders = _get_recent_purchase_orders(company)
-    vendor_registrations = _get_recent_vendor_registrations()
-    my_tasks = _get_opening_tasks(only_current_user=True)
-    committee_tasks = _get_opening_tasks(only_current_user=False)
+    rfqs = _safe_console_section("recent_rfqs", _get_recent_rfqs, company, fallback=[])
+    requisitions = _safe_console_section("recent_requisitions", _get_recent_requisitions, company, fallback=[])
+    supplier_quotations = _safe_console_section(
+        "recent_supplier_quotations", _get_recent_supplier_quotations, company, fallback=[]
+    )
+    purchase_orders = _safe_console_section("recent_purchase_orders", _get_recent_purchase_orders, company, fallback=[])
+    vendor_registrations = _safe_console_section(
+        "recent_vendor_registrations", _get_recent_vendor_registrations, fallback=[]
+    )
+    my_tasks = _safe_console_section("my_opening_tasks", _get_opening_tasks, only_current_user=True, fallback=[])
+    committee_tasks = _safe_console_section(
+        "committee_opening_tasks", _get_opening_tasks, only_current_user=False, fallback=[]
+    )
 
     permissions = _get_view_permissions()
 
-    supplier_payload = get_suppliers(limit_start=0, limit=50)
+    supplier_payload = _safe_console_section(
+        "recent_suppliers", get_suppliers, limit_start=0, limit=50, fallback={"rows": [], "count": 0}
+    )
+    summary = _safe_console_section(
+        "summary",
+        _get_summary,
+        company,
+        rfqs,
+        requisitions,
+        supplier_quotations,
+        purchase_orders,
+        vendor_registrations,
+        fallback={},
+    )
 
     return {
         "can_switch_user": _can_switch_user(permissions),
@@ -249,7 +360,7 @@ def get_console_data(company=None):
         "can_create_purchase_order": _can_create_purchase_order(permissions),
         "can_approve_vendor_registration": _can_approve_vendor_registration(permissions),
         "view_permissions": permissions,
-        "summary": _get_summary(company, rfqs, requisitions, supplier_quotations, purchase_orders, vendor_registrations),
+        "summary": summary,
         "recent_rfqs": rfqs,
         "recent_requisitions": requisitions,
         "recent_supplier_quotations": supplier_quotations,
@@ -261,6 +372,14 @@ def get_console_data(company=None):
         "my_opening_tasks": my_tasks,
         "committee_tasks": committee_tasks,
     }
+
+
+def _safe_console_section(section_name, fn, *args, fallback=None, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except Exception:
+        frappe.log_error(frappe.get_traceback(), "CP Console section failed: {0}".format(section_name))
+        return fallback
 
 
 @frappe.whitelist()
@@ -400,6 +519,21 @@ def get_suppliers(search=None, limit_start=0, limit=50, only_switch_users=0):
         "has_more": has_more,
         "search": search or "",
     }
+
+
+@frappe.whitelist()
+def get_rfqs(search=None, limit_start=0, limit=50, summary_filter=None, company=None):
+    if not _can_view_area("rfqs"):
+        frappe.throw(_("You do not have permission to view RFQs."), frappe.PermissionError)
+    limit_start = max(int(limit_start or 0), 0)
+    limit = max(min(int(limit or 50), 100), 1)
+    return _get_rfqs_payload(
+        company=company,
+        search=search,
+        limit_start=limit_start,
+        limit=limit,
+        summary_filter=summary_filter,
+    )
 
 
 @frappe.whitelist()
@@ -660,7 +794,7 @@ def switch_console_user(user, reason=None):
 
 
 @frappe.whitelist()
-def create_committee(committee_name, minimum_no_of_members_needed_to_open=2):
+def create_committee(committee_name, minimum_no_of_members_needed_to_open=2, is_technical_bid_final_approval_committee=0):
     if not _can_manage_view("committee"):
         frappe.throw(_("You do not have permission to manage committees."), frappe.PermissionError)
     committee_name = (committee_name or "").strip()
@@ -675,6 +809,8 @@ def create_committee(committee_name, minimum_no_of_members_needed_to_open=2):
     doc.opening_minutes = 1
     doc.committee_register = 1
     doc.evaluation_minutes = 1
+    if frappe.db.has_column("Committee", "is_technical_bid_final_approval_committee"):
+        doc.is_technical_bid_final_approval_committee = int(is_technical_bid_final_approval_committee or 0)
     doc.insert(ignore_permissions=True)
     frappe.db.commit()
     return {"committee": doc.name}
@@ -691,6 +827,7 @@ def get_committee_setup(committee):
     return {
         "committee": doc.name,
         "minimum_no_of_members_needed_to_open": doc.minimum_no_of_members_needed_to_open,
+        "is_technical_bid_final_approval_committee": int(getattr(doc, "is_technical_bid_final_approval_committee", 0) or 0),
         "members": [
             {"user_signature": row.user_id, "user": row.user_id, "full_name": row.full_name, "signature": row.signature}
             for row in (doc.get("committee_members") or [])
@@ -728,6 +865,25 @@ def remove_committee_member(committee, user_signature):
     doc = frappe.get_doc("Committee", committee)
     doc.set("committee_members", [row for row in (doc.get("committee_members") or []) if row.user_id != user_signature])
     doc.save(ignore_permissions=True)
+    frappe.db.commit()
+    return get_committee_setup(committee)
+
+
+@frappe.whitelist()
+def update_committee_flags(committee, is_technical_bid_final_approval_committee=0):
+    if not _can_manage_view("committee"):
+        frappe.throw(_("You do not have permission to manage committees."), frappe.PermissionError)
+    if not committee or not frappe.db.exists("Committee", committee):
+        frappe.throw(_("Select a valid Committee."))
+    if not frappe.db.has_column("Committee", "is_technical_bid_final_approval_committee"):
+        frappe.throw(_("Technical final approval committee field has not been installed. Run migrations first."))
+
+    frappe.db.set_value(
+        "Committee",
+        committee,
+        "is_technical_bid_final_approval_committee",
+        int(is_technical_bid_final_approval_committee or 0),
+    )
     frappe.db.commit()
     return get_committee_setup(committee)
 
@@ -820,6 +976,7 @@ REQUIREMENT_FIELDS = [
     "decision_notes",
     "related_doctype",
     "related_feature",
+    "creation",
     "modified",
 ]
 
@@ -913,6 +1070,254 @@ def sync_vendor_requirements_from_source():
     from vendor_app.patches.sync_vendor_requirements import sync_vendor_requirements
 
     return sync_vendor_requirements()
+
+
+def _normalize_docs_vendor_path(path):
+    clean = (path or "").strip().replace("\\", "/")
+    clean = clean.lstrip("/")
+    clean = os.path.normpath(clean).replace("\\", "/")
+    if clean.startswith("../") or clean == "..":
+        frappe.throw(_("Invalid documentation path."), frappe.PermissionError)
+    return clean
+
+
+def _read_docs_vendor_file(path):
+    relative = _normalize_docs_vendor_path(path)
+    if not relative.startswith("docs-vendor/"):
+        frappe.throw(_("Only docs-vendor files can be opened."), frappe.PermissionError)
+    absolute = os.path.abspath(os.path.join(frappe.get_app_path("vendor_app"), relative))
+    docs_root = os.path.abspath(os.path.join(frappe.get_app_path("vendor_app"), "docs-vendor"))
+    if not absolute.startswith(docs_root + os.sep):
+        frappe.throw(_("The requested documentation file is outside docs-vendor."), frappe.PermissionError)
+    if not os.path.isfile(absolute):
+        frappe.throw(_("Documentation file not found: {0}").format(relative))
+    return relative, absolute
+
+
+def _read_docs_vendor_markdown(path):
+    _, absolute = _read_docs_vendor_file(path)
+    with open(absolute, "r", encoding="utf-8") as handle:
+        return handle.read()
+
+
+def _docs_vendor_relative(path):
+    return os.path.relpath(path, frappe.get_app_path("vendor_app")).replace("\\", "/")
+
+
+def _enrich_docs_vendor_markdown_html(html):
+    return html or ""
+
+
+def _docs_vendor_heading(path):
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            for raw_line in handle:
+                line = raw_line.strip()
+                if line.startswith("# "):
+                    return re.sub(r"^#\s+", "", line).strip()
+    except OSError:
+        return os.path.basename(path).replace(".md", "")
+    return os.path.basename(path).replace(".md", "")
+
+
+def _docs_vendor_build_log_meta(path):
+    meta = {
+        "title": _docs_vendor_heading(path),
+        "story": "",
+        "epic": "",
+        "status": "",
+        "date": "",
+    }
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            for raw_line in handle:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                lower = line.lower()
+                if lower.startswith("- story:"):
+                    meta["story"] = re.sub(r"[`]", "", line.split(":", 1)[1]).strip()
+                elif lower.startswith("- epic:"):
+                    meta["epic"] = re.sub(r"[`]", "", line.split(":", 1)[1]).strip()
+                elif lower.startswith("- status:"):
+                    meta["status"] = re.sub(r"[`]", "", line.split(":", 1)[1]).strip()
+                elif lower.startswith("- date:"):
+                    meta["date"] = re.sub(r"[`]", "", line.split(":", 1)[1]).strip()
+    except OSError:
+        pass
+    if not meta["date"]:
+        match = re.match(r"^(\d{4}-\d{2}-\d{2})-", os.path.basename(path))
+        if match:
+            meta["date"] = match.group(1)
+    return meta
+
+
+def _docs_vendor_story_meta(path):
+    meta = {
+        "title": _docs_vendor_heading(path),
+        "story": "",
+        "epic": "",
+        "state": "",
+    }
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            for raw_line in handle:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                lower = line.lower()
+                if lower.startswith("- story id:"):
+                    meta["story"] = re.sub(r"[`]", "", line.split(":", 1)[1]).strip()
+                elif lower.startswith("- epic:"):
+                    meta["epic"] = re.sub(r"[`]", "", line.split(":", 1)[1]).strip()
+                elif lower.startswith("- state:"):
+                    meta["state"] = re.sub(r"[`]", "", line.split(":", 1)[1]).strip()
+    except OSError:
+        pass
+    return meta
+
+
+def _can_edit_requirement_docs(permissions=None):
+    if _is_admin():
+        return True
+    permissions = permissions or _get_view_permissions()
+    permission = permissions.get("requirements") or {}
+    return bool(permission.get("allow_edit") or permission.get("allow_manage"))
+
+
+@frappe.whitelist()
+def get_vendor_docs_markdown(path):
+    if not _can_view_area("requirements"):
+        frappe.throw(_("You do not have permission to view development documentation."), frappe.PermissionError)
+    content = _read_docs_vendor_markdown(path)
+    from frappe.utils import md_to_html
+
+    normalized_path, absolute = _read_docs_vendor_file(path)
+    is_story = normalized_path.startswith("docs-vendor/backlog/stories/")
+    story_meta = _docs_vendor_story_meta(absolute) if is_story else {}
+    return {
+        "path": normalized_path,
+        "title": _docs_vendor_heading(absolute),
+        "html": _enrich_docs_vendor_markdown_html(md_to_html(content or "") or ""),
+        "raw": content,
+        "is_story": is_story,
+        "story_meta": story_meta,
+        "story_state_options": list(STORY_STATES) if is_story else [],
+        "can_edit_story_state": bool(is_story and _can_edit_requirement_docs()),
+    }
+
+
+@frappe.whitelist()
+def update_vendor_story_state(path, state):
+    if not _can_edit_requirement_docs():
+        frappe.throw(_("You do not have permission to update story state."), frappe.PermissionError)
+
+    state = (state or "").strip()
+    if state not in STORY_STATES:
+        frappe.throw(_("Invalid story state: {0}").format(state))
+
+    normalized_path, absolute = _read_docs_vendor_file(path)
+    if not normalized_path.startswith("docs-vendor/backlog/stories/"):
+        frappe.throw(_("Only story files can be updated through this action."), frappe.PermissionError)
+
+    with open(absolute, "r", encoding="utf-8") as handle:
+        content = handle.read()
+
+    pattern = re.compile(r"^(\- State:\s*)(.+)$", re.MULTILINE)
+    if not pattern.search(content):
+        frappe.throw(_("Story state line was not found in {0}.").format(normalized_path))
+
+    updated = pattern.sub(r"\g<1>{0}".format(state), content, count=1)
+    with open(absolute, "w", encoding="utf-8") as handle:
+        handle.write(updated)
+
+    return {"path": normalized_path, "state": state}
+
+
+@frappe.whitelist()
+def get_vendor_development_tools():
+    if not _can_view_area("requirements"):
+        frappe.throw(_("You do not have permission to view development documentation."), frappe.PermissionError)
+    app_path = frappe.get_app_path("vendor_app")
+    docs_root = os.path.join(app_path, "docs-vendor")
+    key_docs = [
+        {
+            "title": _("Product Requirements Document"),
+            "path": "docs-vendor/PRD.md",
+            "summary": _("Product scope, operating model, personas, and roadmap baseline for the vendor platform."),
+        },
+        {
+            "title": _("Development Process"),
+            "path": "docs-vendor/DEVELOPMENT_PROCESS.md",
+            "summary": _("Delivery workflow, branching expectations, build logs, and release rhythm."),
+        },
+        {
+            "title": _("Backlog Overview"),
+            "path": "docs-vendor/backlog/README.md",
+            "summary": _("Epic roadmap, story structure, and traceability model for vendor-app delivery."),
+        },
+        {
+            "title": _("Build Log Index"),
+            "path": "docs-vendor/build-logs/index.md",
+            "summary": _("Chronological record of delivered changes, verification notes, and implementation evidence."),
+        },
+        {
+            "title": _("Vendor Docs Overview"),
+            "path": "docs-vendor/README.md",
+            "summary": _("Entry point to the vendor-app documentation set and governance references."),
+        },
+    ]
+    build_log_paths = [
+        path
+        for path in sorted(glob.glob(os.path.join(docs_root, "build-logs", "*.md")), reverse=True)
+        if os.path.basename(path) not in {"README.md", "TEMPLATE.md", "index.md"}
+    ]
+    build_logs = []
+    for path in build_log_paths:
+        meta = _docs_vendor_build_log_meta(path)
+        build_logs.append({
+            "path": _docs_vendor_relative(path),
+            "title": meta["title"],
+            "story": meta["story"],
+            "epic": meta["epic"],
+            "status": meta["status"],
+            "date": meta["date"],
+        })
+    epic_paths = sorted(glob.glob(os.path.join(docs_root, "backlog", "epics", "*.md")))
+    story_paths = sorted(glob.glob(os.path.join(docs_root, "backlog", "stories", "*.md")))
+    epics = [
+        {
+            "path": _docs_vendor_relative(path),
+            "title": _docs_vendor_heading(path),
+        }
+        for path in epic_paths
+    ]
+    stories = []
+    for path in story_paths:
+        meta = _docs_vendor_story_meta(path)
+        stories.append({
+            "path": _docs_vendor_relative(path),
+            "title": meta["title"],
+            "story": meta["story"],
+            "epic": meta["epic"],
+            "state": meta["state"] or "Proposed",
+        })
+    story_state_counts = Counter((story.get("state") or "Proposed") for story in stories)
+    return {
+        "summary": {
+            "key_docs": len(key_docs),
+            "build_logs": len(build_logs),
+            "epics": len(epics),
+            "stories": len(stories),
+            "stories_done": story_state_counts.get("Done", 0),
+            "stories_in_progress": story_state_counts.get("In progress", 0),
+            "stories_proposed": story_state_counts.get("Proposed", 0),
+        },
+        "key_docs": key_docs,
+        "recent_build_logs": build_logs[:12],
+        "epics": epics,
+        "stories": stories,
+    }
 
 
 def _parse_json_dict(value):
@@ -1230,6 +1635,33 @@ def _console_access_roles():
 
 
 def _get_recent_rfqs(company=None):
+    return _get_rfqs_rows(company=company, limit=20)
+
+
+def _get_rfqs_payload(company=None, search=None, limit_start=0, limit=50, summary_filter=None):
+    rows = _get_rfqs_rows(company=company)
+    if search:
+        rows = [row for row in rows if _rfq_matches_search(row, search)]
+    summary_counts = _get_rfq_summary_counts(rows)
+    filtered_rows = _filter_rfqs_by_summary(rows, summary_filter)
+    page = filtered_rows[limit_start : limit_start + limit + 1]
+    has_more = len(page) > limit
+    page = page[:limit]
+    return {
+        "rows": page,
+        "limit": limit,
+        "limit_start": limit_start,
+        "next_start": limit_start + len(page),
+        "has_more": has_more,
+        "search": search or "",
+        "summary_filter": summary_filter or "all",
+        "summary_counts": summary_counts,
+        "total_count": len(rows),
+        "filtered_count": len(filtered_rows),
+    }
+
+
+def _get_rfqs_rows(company=None, limit=None):
     fields = ["name", "company", "status", "docstatus", "closing_date", "closing_time", "committee", "modified"]
     if frappe.db.has_column("Request for Quotation", "rfq_title"):
         fields.append("rfq_title")
@@ -1245,19 +1677,89 @@ def _get_recent_rfqs(company=None):
         filters=filters,
         fields=fields,
         order_by="modified desc",
-        limit=20,
+        limit=limit,
     )
     rows = [row for row in rows if frappe.has_permission("Request for Quotation", "read", row.name)]
+    return _enrich_rfq_rows(rows)
+
+
+def _enrich_rfq_rows(rows):
+    if not rows:
+        return []
     status_map = _get_bid_statuses([row.name for row in rows])
     supplier_counts = _get_supplier_counts([row.name for row in rows])
+    opening_task_map = _get_current_user_rfq_opening_task_map([row.name for row in rows])
+    try:
+        evaluation_map = _get_technical_evaluations_by_rfq([row.name for row in rows])
+    except Exception:
+        frappe.log_error(frappe.get_traceback(), "CP Console technical evaluation summary failed")
+        evaluation_map = {}
 
     for row in rows:
         status = status_map.get(row.name) or {}
+        evaluation = evaluation_map.get(row.name) or {}
         row["title"] = row.get("rfq_title") or row.get("title") or row.name
         row["bid_status_label"] = status.get("label") or row.get("status") or _("Unknown")
         row["bid_status_color"] = status.get("color") or "gray"
         row["supplier_count"] = supplier_counts.get(row.name, 0)
+        row["my_opening_todo"] = (opening_task_map.get(row.name) or {}).get("todo_name")
+        row["my_opening_stage"] = (opening_task_map.get(row.name) or {}).get("opening_stage")
+        row["my_technical_evaluation"] = evaluation.get("my_evaluation")
+        row["my_final_approval_evaluation"] = evaluation.get("my_final_approval_evaluation")
+        row["can_send_technical_final_approval"] = evaluation.get("can_send_final_approval") or 0
+        row["can_open_commercial_bid"] = evaluation.get("can_open_commercial_bid") or 0
+        row["technical_evaluator_names"] = evaluation.get("evaluator_names") or []
+        row["technical_evaluation_count"] = evaluation.get("count") or 0
+        row["technical_evaluation_states"] = evaluation.get("states") or []
+        if "Pending Final Approval" in row["technical_evaluation_states"]:
+            row["bid_status_label"] = _("Technical Final Approval Pending")
+            row["bid_status_color"] = "orange"
+        elif row["bid_status_label"].startswith("Commercial Opened") and row["technical_evaluation_states"] and row["technical_evaluation_states"] != ["Approved"]:
+            row["bid_status_label"] = _("Technical Final Approval Pending")
+            row["bid_status_color"] = "orange"
+        elif row["bid_status_label"].startswith("Technical Opened") and row["technical_evaluation_states"] == ["Approved"]:
+            row["bid_status_label"] = _("{0} • Evaluation Approved").format(row["bid_status_label"])
+            row["bid_status_color"] = "green"
     return rows
+
+
+def _rfq_matches_search(row, search):
+    needle = (search or "").strip().lower()
+    if not needle:
+        return True
+    haystack = " ".join(str(value or "").lower() for value in row.values())
+    return needle in haystack
+
+
+def _rfq_has_evaluation_approved(row):
+    states = row.get("technical_evaluation_states") or []
+    return len(states) == 1 and states[0] == "Approved"
+
+
+def _filter_rfqs_by_summary(rows, summary_filter=None):
+    summary_filter = (summary_filter or "all").strip()
+    if summary_filter == "awaiting_quotes":
+        return [row for row in rows if (row.get("bid_status_label") or "").startswith("Awaiting Quotes")]
+    if summary_filter == "technical_opened":
+        return [row for row in rows if (row.get("bid_status_label") or "").startswith("Technical Opened")]
+    if summary_filter == "evaluation_approved":
+        return [row for row in rows if _rfq_has_evaluation_approved(row)]
+    if summary_filter == "commercial_opened":
+        return [row for row in rows if (row.get("bid_status_label") or "").startswith("Commercial Opened")]
+    if summary_filter == "approval_pending":
+        return [row for row in rows if "Pending Final Approval" in (row.get("technical_evaluation_states") or [])]
+    return rows
+
+
+def _get_rfq_summary_counts(rows):
+    return {
+        "all": len(rows),
+        "awaiting_quotes": len([row for row in rows if (row.get("bid_status_label") or "").startswith("Awaiting Quotes")]),
+        "technical_opened": len([row for row in rows if (row.get("bid_status_label") or "").startswith("Technical Opened")]),
+        "evaluation_approved": len([row for row in rows if _rfq_has_evaluation_approved(row)]),
+        "commercial_opened": len([row for row in rows if (row.get("bid_status_label") or "").startswith("Commercial Opened")]),
+        "approval_pending": len([row for row in rows if "Pending Final Approval" in (row.get("technical_evaluation_states") or [])]),
+    }
 
 
 
@@ -1597,8 +2099,12 @@ def _get_recent_supplier_quotations(company=None):
     )
     rows = [row for row in rows if frappe.has_permission("Supplier Quotation", "read", row.name)]
     rfq_map = _get_supplier_quotation_rfq_map([row.name for row in rows])
+    evaluation_map = _get_technical_evaluations_by_rfq([rfq for rfq in set(rfq_map.values()) if rfq])
     for row in rows:
-        row["request_for_quotation"] = rfq_map.get(row.name)
+        rfq_name = rfq_map.get(row.name)
+        evaluation = evaluation_map.get(rfq_name) or {}
+        row["request_for_quotation"] = rfq_name
+        row["can_show_commercial_bid"] = 1 if not rfq_name else int(evaluation.get("can_open_commercial_bid") or 0)
         row["status_color"] = _quotation_status_color(row.get("submission_status") or row.get("status"))
     return rows
 
@@ -1638,9 +2144,12 @@ def _get_recent_purchase_orders(company=None):
 def _get_committees():
     if not frappe.db.exists("DocType", "Committee"):
         return []
+    fields = ["name", "committee_name", "minimum_no_of_members_needed_to_open", "disabled", "modified"]
+    if frappe.db.has_column("Committee", "is_technical_bid_final_approval_committee"):
+        fields.append("is_technical_bid_final_approval_committee")
     rows = frappe.db.get_all(
         "Committee",
-        fields=["name", "committee_name", "minimum_no_of_members_needed_to_open", "disabled", "modified"],
+        fields=fields,
         order_by="modified desc",
         limit=50,
     )
@@ -1817,6 +2326,34 @@ def _get_opening_tasks(only_current_user=False):
     return rows
 
 
+def _get_current_user_rfq_opening_task_map(rfq_names):
+    if not rfq_names:
+        return {}
+    rows = frappe.db.get_all(
+        "ToDo",
+        filters={
+            "reference_type": "Request for Quotation",
+            "reference_name": ["in", rfq_names],
+            "allocated_to": frappe.session.user,
+            "status": "Open",
+        },
+        fields=["name", "status", "date", "allocated_to", "reference_name", "description", "modified"],
+        order_by="date asc, modified desc",
+        limit=max(len(rfq_names) * 3, 20),
+    )
+    rows = [row for row in rows if row.reference_name and frappe.has_permission("Request for Quotation", "read", row.reference_name)]
+    _enrich_opening_tasks(rows)
+    task_map = {}
+    for row in rows:
+        if row.get("task_type") != "bid_opening":
+            continue
+        task_map.setdefault(
+            row.reference_name,
+            {"todo_name": row.name, "opening_stage": row.get("opening_stage")},
+        )
+    return task_map
+
+
 def _enrich_opening_tasks(rows):
     if not rows:
         return
@@ -1830,7 +2367,7 @@ def _enrich_opening_tasks(rows):
         )
     }
     try:
-        from rfq_opening_process.rfq_opening_process.doctype.request_for_quotation.request_for_quotation import get_supplier_quotation_opening_stage
+        from vendor_app.vendor_app.doctype.request_for_quotation.request_for_quotation import get_supplier_quotation_opening_stage
     except Exception:
         get_supplier_quotation_opening_stage = None
 
@@ -1839,6 +2376,13 @@ def _enrich_opening_tasks(rows):
         row["closing_date"] = rfq.get("closing_date") or row.get("date")
         row["closing_time"] = rfq.get("closing_time") or row.get("due_time")
         row["opening_stage"] = get_supplier_quotation_opening_stage(row.reference_name) if get_supplier_quotation_opening_stage else None
+        description = row.get("description") or ""
+        if description.startswith(FINAL_APPROVAL_TODO_PREFIX):
+            row["task_type"] = "technical_final_approval"
+            match = re.search(r"evaluation\s+([A-Z0-9-]+)\s+for\s+RFQ", description)
+            row["technical_evaluation"] = match.group(1) if match else None
+        else:
+            row["task_type"] = "bid_opening"
 
 
 def _get_summary(company, rfqs, requisitions, supplier_quotations, purchase_orders=None, vendor_registrations=None):
@@ -1910,7 +2454,7 @@ def _get_bid_statuses(rfq_names):
     if not rfq_names:
         return {}
     try:
-        from rfq_opening_process.rfq_opening_process.doctype.request_for_quotation.request_for_quotation import get_rfq_bid_opening_statuses
+        from vendor_app.vendor_app.doctype.request_for_quotation.request_for_quotation import get_rfq_bid_opening_statuses
 
         return get_rfq_bid_opening_statuses(rfq_names) or {}
     except Exception:
@@ -1931,6 +2475,66 @@ def _get_supplier_counts(rfq_names):
         as_dict=True,
     )
     return {row.parent: row.count for row in rows}
+
+
+def _get_technical_evaluations_by_rfq(rfq_names):
+    if not rfq_names or not frappe.db.exists("DocType", "Vendor Technical Evaluation"):
+        return {}
+    from vendor_app.api.technical_evaluation import _can_send_for_evaluation, _can_send_to_final_approval
+
+    rows = frappe.db.get_all(
+        "Vendor Technical Evaluation",
+        filters={
+            "request_for_quotation": ["in", rfq_names],
+            "workflow_state": ["!=", "Rejected"],
+            "assigned_evaluator": ["is", "set"],
+        },
+        fields=["name", "request_for_quotation", "assigned_evaluator", "workflow_state", "modified"],
+        order_by="modified desc",
+    )
+    pending_approval_rows = frappe.db.sql(
+        """
+        SELECT vte.name, vte.request_for_quotation
+        FROM `tabVendor Technical Evaluation` vte
+        INNER JOIN `tabVendor Technical Evaluation Approver` approver
+            ON approver.parent = vte.name
+        WHERE vte.request_for_quotation IN %(rfq_names)s
+          AND vte.workflow_state = 'Pending Final Approval'
+          AND approver.user = %(user)s
+        ORDER BY vte.modified desc
+        """,
+        {"rfq_names": tuple(rfq_names), "user": frappe.session.user},
+        as_dict=True,
+    )
+    pending_approval_by_rfq = {}
+    for row in pending_approval_rows:
+        pending_approval_by_rfq.setdefault(row.request_for_quotation, row.name)
+
+    by_rfq = {}
+    for row in rows:
+        item = by_rfq.setdefault(row.request_for_quotation, {"evaluators": [], "states": [], "count": 0})
+        item["count"] += 1
+        item["states"].append(row.workflow_state)
+        item["evaluators"].append(row.assigned_evaluator)
+        if row.assigned_evaluator == frappe.session.user:
+            item["my_evaluation"] = row.name
+    for rfq_name, item in by_rfq.items():
+        item["states"] = sorted(set(item["states"]))
+        item["evaluator_names"] = _get_user_display_names(item["evaluators"])
+        item["my_final_approval_evaluation"] = pending_approval_by_rfq.get(rfq_name)
+        evaluation_rows = [row for row in rows if row.request_for_quotation == rfq_name]
+        item["can_send_final_approval"] = int(_can_send_to_final_approval(rfq_name, evaluation_rows))
+        item["can_open_commercial_bid"] = int(bool(item["states"]) and item["states"] == ["Approved"])
+    return by_rfq
+
+
+def _get_user_display_names(users):
+    users = sorted({user for user in users if user})
+    if not users:
+        return []
+    rows = frappe.db.get_all("User", filters={"name": ["in", users]}, fields=["name", "full_name"])
+    by_name = {row.name: row.full_name or row.name for row in rows}
+    return [by_name.get(user, user) for user in users]
 
 
 def _get_supplier_quotation_rfq_map(quotation_names):

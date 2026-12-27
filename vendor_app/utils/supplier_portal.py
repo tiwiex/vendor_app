@@ -3,6 +3,8 @@
 
 import frappe
 from frappe import _
+from frappe.utils import flt
+from erpnext.setup.utils import get_exchange_rate
 
 
 def get_suppliers_for_user(user=None):
@@ -105,6 +107,7 @@ def get_duplicate_supplier_portal_users():
 def validate_unique_rfq_supplier_emails(doc, method=None):
 	"""Prevent one RFQ invitation email from representing multiple suppliers."""
 	validate_rfq_technical_evaluation_threshold(doc)
+	apply_rfq_readable_exchange_rate(doc)
 
 	email_to_suppliers = {}
 	for row in doc.get("suppliers") or []:
@@ -133,3 +136,38 @@ def validate_rfq_technical_evaluation_threshold(doc):
 	threshold = float(threshold)
 	if threshold <= 0 or threshold > 100:
 		frappe.throw(_("Technical Evaluation Threshold must be greater than 0 and not more than 100."))
+
+
+def apply_rfq_readable_exchange_rate(doc):
+	if not hasattr(doc, "currency"):
+		return
+	company_currency = frappe.get_cached_value("Company", doc.company, "default_currency") if doc.company else None
+	if not doc.currency or not company_currency or doc.currency == company_currency:
+		if hasattr(doc, "rfq_readable_exchange_rate"):
+			doc.rfq_readable_exchange_rate = flt(doc.get("rfq_readable_exchange_rate") or 1.0)
+		if hasattr(doc, "conversion_rate"):
+			doc.conversion_rate = 1.0
+		if hasattr(doc, "plc_conversion_rate"):
+			doc.plc_conversion_rate = 1.0
+		return
+
+	readable_rate = flt(doc.get("rfq_readable_exchange_rate"))
+	if readable_rate <= 0:
+		internal_rate = flt(doc.get("conversion_rate"))
+		readable_rate = (1 / internal_rate) if internal_rate > 0 else 0
+	if readable_rate == 1.0:
+		internal_rate = flt(doc.get("conversion_rate"))
+		if internal_rate and internal_rate != 1.0:
+			readable_rate = 1 / internal_rate
+		else:
+			fetched_rate = flt(get_exchange_rate(doc.currency, company_currency, doc.get("transaction_date")))
+			readable_rate = (1 / fetched_rate) if fetched_rate else readable_rate
+	if readable_rate <= 0:
+		frappe.throw(_("Enter a valid Exchange Rate greater than zero."))
+
+	doc.rfq_readable_exchange_rate = readable_rate
+	internal_rate = 1 / readable_rate
+	if hasattr(doc, "conversion_rate"):
+		doc.conversion_rate = internal_rate
+	if hasattr(doc, "plc_conversion_rate"):
+		doc.plc_conversion_rate = internal_rate

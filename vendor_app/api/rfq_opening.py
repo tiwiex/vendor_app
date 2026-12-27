@@ -3,7 +3,7 @@ from importlib import import_module
 import frappe
 
 ORIGINAL_OPEN_SUPPLIER_QUOTATIONS = (
-	"rfq_opening_process.rfq_opening_process.doctype.request_for_quotation.request_for_quotation"
+	"vendor_app.vendor_app.doctype.request_for_quotation.request_for_quotation"
 )
 
 
