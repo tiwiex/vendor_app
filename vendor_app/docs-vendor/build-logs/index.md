@@ -4,6 +4,10 @@ Entries are listed in reverse chronological order.
 
 | Date | Entry | Epic | Story | Status |
 |---|---|---|---|---|
+| 2026-12-27 | [Manage vendor test users and portal or console access](2026-12-27-us-vnd-003-04-vendor-settings-and-test-users.md) | `EPIC-VND-003` | `US-VND-003-04` | In progress |
+| 2026-12-27 | [Show Material Request as Requisition with REQ- naming](2026-12-27-us-vnd-002-08-requisition-label-and-req-naming.md) | `EPIC-VND-002` | `US-VND-002-08` | In progress |
+| 2026-12-27 | [Watch C&P Console for new records](2026-12-27-us-vnd-002-07-console-live-record-watcher.md) | `EPIC-VND-002` | `US-VND-002-07` | In progress |
+| 2026-12-27 | [Absorb RFQ opening into Vendor App](2026-12-27-us-vnd-004-03-absorb-rfq-opening.md) | `EPIC-VND-004` | `US-VND-004-03` | In progress |
 | 2026-11-17 | [C&P implementation plan and Gantt](2026-11-17-cp-implementation-plan.md) | Cross-epic | N/A (planning documentation) | Verified artifacts; business review pending |
 | 2026-08-05 | [Technical final approval console actions](2026-08-05-us-vnd-005-03-technical-final-approval-ux.md) | `EPIC-VND-005` | `US-VND-005-03` | In progress |
 | 2026-08-05 | [Build-log backfill and delivery-structure baseline](2026-08-05-vendor-delivery-structure-backfill.md) | `EPIC-VND-001` | `N/A` | Reconstructed |

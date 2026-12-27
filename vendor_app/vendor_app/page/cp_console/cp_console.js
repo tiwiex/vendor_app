@@ -9,6 +9,7 @@ frappe.pages["cp-console"].on_page_load = function(wrapper) {
 
 frappe.pages["cp-console"].on_page_show = function(wrapper) {
 	if (wrapper.cp_console) {
+		wrapper.cp_console.bind_realtime_events();
 		wrapper.cp_console.start_auto_refresh();
 		wrapper.cp_console.refresh();
 	}
@@ -385,13 +386,39 @@ class CPConsole {
 		});
 	}
 
+	get_watched_doctypes() {
+		return [
+			"Material Request",
+			"Request for Quotation",
+			"Supplier Quotation",
+			"Purchase Order",
+			"Committee",
+			"ToDo",
+			"RFQ Opening Settings",
+			"Vendor Settings",
+			"Vendor Requirement",
+			"Vendor Registration",
+			"Supplier",
+		];
+	}
+
+	subscribe_watched_doctypes() {
+		if (!(frappe.realtime && frappe.realtime.doctype_subscribe)) return;
+		this.get_watched_doctypes().forEach((doctype) => frappe.realtime.doctype_subscribe(doctype));
+	}
+
 	bind_realtime_events() {
-		if (this.realtimeBound || !(frappe.realtime && frappe.realtime.on)) return;
-		this.realtimeBound = true;
+		if (!(frappe.realtime && frappe.realtime.on)) return;
+		this.subscribe_watched_doctypes();
+		if (!this._handleRealtimeUpdate) {
+			this._handleRealtimeUpdate = (payload) => this.handle_realtime_update(payload);
+		}
 
 		["doc_update", "list_update"].forEach((eventName) => {
-			frappe.realtime.on(eventName, (payload) => this.handle_realtime_update(payload));
+			frappe.realtime.off(eventName, this._handleRealtimeUpdate);
+			frappe.realtime.on(eventName, this._handleRealtimeUpdate);
 		});
+		this.realtimeBound = true;
 	}
 
 	handle_realtime_update(payload = {}) {
@@ -486,7 +513,7 @@ class CPConsole {
 			return;
 		}
 
-		const activeViews = ["dashboard", "rfqs", "supplier-quotations", "purchase-orders", "vendor-registrations", "committee", "todos", "settings"];
+		const activeViews = ["dashboard", "requisitions", "rfqs", "supplier-quotations", "purchase-orders", "vendor-registrations", "committee", "todos", "settings"];
 		if (activeViews.includes(this.currentView)) {
 			this.refresh({ silent: true });
 		}
@@ -679,7 +706,7 @@ class CPConsole {
 	get_subtitle(key) {
 		const map = {
 			dashboard: __("RFQ pipeline, sealed bids, opening work, and vendor activity."),
-			requisitions: __("Recent Material Request records used as procurement requisitions across departments."),
+			requisitions: __("Recent requisitions raised by departments for C&P sourcing."),
 			"requisition-items": __("Open requisition lines across departments. Select items to bundle into one RFQ."),
 			rfqs: __("Recent Request for Quotation records and bid-opening state."),
 			"supplier-quotations": __("Recent supplier responses and sealed/opened status."),
@@ -2058,7 +2085,7 @@ class CPConsole {
 
 	open_new_requisition() {
 		if (!(this.data && this.data.can_create_requisition)) {
-			frappe.msgprint({ message: __("You do not have permission to create Material Request records."), indicator: "red" });
+			frappe.msgprint({ message: __("You do not have permission to create Requisition records."), indicator: "red" });
 			return;
 		}
 		this.open_backend_form_modal("Material Request", null, null, { isNew: true });
@@ -2331,7 +2358,7 @@ class CPConsole {
 			dialog.fields_dict.body.$wrapper.html(this.render_rfq_modal_body(row, detail, loading));
 		};
 		frappe.call({
-			method: "rfq_opening_process.rfq_opening_process.doctype.request_for_quotation.request_for_quotation.get_bid_status_overview",
+			method: "vendor_app.vendor_app.doctype.request_for_quotation.request_for_quotation.get_bid_status_overview",
 			args: { rfq_name: name },
 			callback: (r) => {
 				detail.overview = r.message || {};
@@ -2524,7 +2551,7 @@ class CPConsole {
 		this.bind_dialog_events(dialog);
 		if (!this.can_show_commercial_quotations(rfq)) {
 			frappe.call({
-				method: "rfq_opening_process.rfq_opening_process.doctype.request_for_quotation.request_for_quotation.get_bid_status_overview",
+				method: "vendor_app.vendor_app.doctype.request_for_quotation.request_for_quotation.get_bid_status_overview",
 				args: { rfq_name },
 				callback: (r) => dialog.fields_dict.body.$wrapper.html(this.render_rfq_quotations_body(rfq, rows, r.message || {})),
 			});
@@ -3378,7 +3405,7 @@ class CPConsole {
 		if (!rfqName || !stage || !todoName) return;
 		$button.prop("disabled", true).text(__("Opening..."));
 		frappe.call({
-			method: "rfq_opening_process.rfq_opening_process.doctype.request_for_quotation.request_for_quotation.open_supplier_quotations",
+			method: "vendor_app.vendor_app.doctype.request_for_quotation.request_for_quotation.open_supplier_quotations",
 			args: { rfq_name: rfqName, stage, todo_name: todoName },
 			callback: () => {
 				frappe.show_alert({ message: __("Bid opening action recorded."), indicator: "green" });
@@ -3412,7 +3439,7 @@ class CPConsole {
 	}
 
 	get_technical_bid_download_url(rfqName, fileUrl) {
-		const method = "rfq_opening_process.rfq_opening_process.doctype.request_for_quotation.request_for_quotation.download_technical_bid_document";
+		const method = "vendor_app.vendor_app.doctype.request_for_quotation.request_for_quotation.download_technical_bid_document";
 		return `/api/method/${method}?rfq_name=${encodeURIComponent(rfqName)}&file_url=${encodeURIComponent(fileUrl || "")}`;
 	}
 

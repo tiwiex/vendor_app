@@ -15,3 +15,4 @@ This epic covers the supplier-facing side of procurement. It succeeds when suppl
 | [US-VND-003-01](../stories/US-VND-003-01-supplier-rfq-invitation-delivery.md) | Resolve supplier RFQ invitation delivery | In progress | `CP-X01`, `CP-X04` |
 | [US-VND-003-02](../stories/US-VND-003-02-supplier-draft-and-expiry-behavior.md) | Improve supplier draft and expiry behavior | Done | `CP-S1-07` |
 | [US-VND-003-03](../stories/US-VND-003-03-configurable-procurement-notification-templates.md) | Add configurable notification templates for procurement events | Proposed | `CP-S1-16` |
+| [US-VND-003-04](../stories/US-VND-003-04-vendor-settings-and-test-user-access.md) | Manage vendor test users and portal or console access | In progress | `CP-X01`, `CP-X02`, `CP-X04`, `CP-X07` |

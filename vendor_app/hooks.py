@@ -75,13 +75,20 @@ fixtures = [
 # include js in doctype views
 # doctype_js = {"doctype" : "public/js/doctype.js"}
 doctype_js = {
-	"Request for Quotation": "public/js/request_for_quotation.js",
+	"Request for Quotation": [
+		"public/js/request_for_quotation.js",
+		"public/js/rfq_opening.js",
+	],
 	"Supplier Quotation": "public/js/supplier_quotation.js",
-	"Vendor Technical Evaluation": "public/js/vendor_technical_evaluation.js"
+	"Vendor Technical Evaluation": "public/js/vendor_technical_evaluation.js",
+	"ToDo": "public/js/todo.js",
+	"Material Request": "public/js/material_request.js",
 }
 doctype_list_js = {
 	"Request for Quotation": "public/js/request_for_quotation_list.js",
 	"Supplier Quotation": "public/js/supplier_quotation_list.js",
+	"Committee Note": "public/js/committee_note_list.js",
+	"Material Request": "public/js/material_request_list.js",
 }
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
 # doctype_calendar_js = {"doctype" : "public/js/doctype_calendar.js"}
@@ -161,12 +168,12 @@ doctype_list_js = {
 # -----------
 # Permissions evaluated in scripted ways
 
-# Supplier Quotation visibility is owned by rfq_opening_process when installed.
-# vendor_app should not override its Pending/Open permission model.
-#
-# has_permission = {
-# 	"Event": "frappe.desk.doctype.event.event.has_permission",
-# }
+permission_query_conditions = {
+	"Supplier Quotation": "vendor_app.vendor_app.doctype.supplier_quotation.supplier_quotation.get_permission_query_conditions",
+}
+has_permission = {
+	"Supplier Quotation": "vendor_app.vendor_app.doctype.supplier_quotation.supplier_quotation.has_permission",
+}
 
 # DocType Class
 # ---------------
@@ -192,7 +199,9 @@ doc_events = {
 		"validate": "vendor_app.utils.supplier_portal.validate_unique_supplier_portal_users"
 	},
 	"Supplier Quotation": {
-		"on_submit": "vendor_app.utils.email_notifications.send_bid_notifications"
+		"validate": "vendor_app.vendor_app.doctype.supplier_quotation.supplier_quotation.apply_sealed_status",
+		"before_submit": "vendor_app.vendor_app.doctype.supplier_quotation.supplier_quotation.apply_sealed_status",
+		"on_submit": "vendor_app.utils.email_notifications.send_bid_notifications",
 	},
 	"Vendor Technical Evaluation": {
 		"validate": "vendor_app.api.technical_evaluation.validate_technical_evaluation",
@@ -203,23 +212,13 @@ doc_events = {
 # Scheduled Tasks
 # ---------------
 
-# scheduler_events = {
-# 	"all": [
-# 		"vendor_app.tasks.all"
-# 	],
-# 	"daily": [
-# 		"vendor_app.tasks.daily"
-# 	],
-# 	"hourly": [
-# 		"vendor_app.tasks.hourly"
-# 	],
-# 	"weekly": [
-# 		"vendor_app.tasks.weekly"
-# 	],
-# 	"monthly": [
-# 		"vendor_app.tasks.monthly"
-# 	],
-# }
+scheduler_events = {
+	"cron": {
+		"*/5 * * * *": [
+			"vendor_app.vendor_app.doctype.request_for_quotation.request_for_quotation.notify_committee_for_closed_rfqs"
+		]
+	}
+}
 
 # Testing
 # -------
@@ -232,7 +231,8 @@ doc_events = {
 override_whitelisted_methods = {
 	"erpnext.stock.doctype.material_request.material_request.make_request_for_quotation": "vendor_app.api.sourcing.make_request_for_quotation",
 	"erpnext.buying.doctype.request_for_quotation.request_for_quotation.get_item_from_material_requests_based_on_supplier": "vendor_app.api.sourcing.get_item_from_material_requests_based_on_supplier",
-	"rfq_opening_process.rfq_opening_process.doctype.request_for_quotation.request_for_quotation.open_supplier_quotations": "vendor_app.api.rfq_opening.open_supplier_quotations",
+	"erpnext.buying.doctype.request_for_quotation.request_for_quotation.create_supplier_quotation": "vendor_app.vendor_app.doctype.request_for_quotation.request_for_quotation.create_supplier_quotation_override",
+	"vendor_app.vendor_app.doctype.request_for_quotation.request_for_quotation.open_supplier_quotations": "vendor_app.api.rfq_opening.open_supplier_quotations",
 }
 #
 # each overriding function accepts a `data` argument;
@@ -298,3 +298,12 @@ override_whitelisted_methods = {
 # default_log_clearing_doctypes = {
 # 	"Logging DocType Name": 30  # days to retain logs
 # }
+
+from erpnext.buying.doctype.request_for_quotation.request_for_quotation import (  # noqa: E402
+	RequestforQuotation,
+)
+from vendor_app.vendor_app.doctype.request_for_quotation.request_for_quotation import (  # noqa: E402
+	send_to_supplier,
+)
+
+RequestforQuotation.send_to_supplier = send_to_supplier

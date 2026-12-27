@@ -18,3 +18,5 @@ This epic covers the upstream internal procurement flow before supplier engageme
 | [US-VND-002-04](../stories/US-VND-002-04-rfq-request-modes-and-deadline-reopening.md) | Add RFQ request modes and controlled deadline reopening | Proposed | `CP-S2-01`, `CP-S2-02`, `CP-S2-04` |
 | [US-VND-002-05](../stories/US-VND-002-05-preferred-suppliers-and-source-selection-stability.md) | Capture preferred suppliers and preserve source selections | Proposed | `CP-S1-04`, `CP-S2-03` |
 | [US-VND-002-06](../stories/US-VND-002-06-console-navigation-and-source-item-stability.md) | Harden console navigation and source-item workspace stability | In progress | `CP-S1-04`, `CP-S2-03` |
+| [US-VND-002-07](../stories/US-VND-002-07-console-live-record-watcher.md) | Watch C&P Console for new records | In progress | `CP-X02` |
+| [US-VND-002-08](../stories/US-VND-002-08-requisition-label-and-req-naming.md) | Show Material Request as Requisition with REQ- naming | In progress | `CP-S1-01` |

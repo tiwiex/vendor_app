@@ -953,7 +953,7 @@ def _can_send_for_evaluation(rfq_name):
 		return True
 	try:
 		opening = import_module(
-			"rfq_opening_process.rfq_opening_process.doctype.request_for_quotation.request_for_quotation"
+			"vendor_app.vendor_app.doctype.request_for_quotation.request_for_quotation"
 		)
 		return bool(opening.can_view_opened_technical_bids(rfq_name))
 	except Exception:
@@ -1000,7 +1000,7 @@ def _get_user_display_names(users):
 
 def _get_opening_stage(rfq_name):
 	opening = import_module(
-		"rfq_opening_process.rfq_opening_process.doctype.request_for_quotation.request_for_quotation"
+		"vendor_app.vendor_app.doctype.request_for_quotation.request_for_quotation"
 	)
 	return opening.get_supplier_quotation_opening_stage(rfq_name)
 

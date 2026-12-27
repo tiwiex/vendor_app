@@ -1,5 +1,5 @@
-// Supplier Quotation opening visibility is owned by rfq_opening_process.
-// vendor_app only improves the list empty state so sealed bids do not look missing.
+// Vendor App owns Supplier Quotation opening visibility.
+// This list script improves the empty state so sealed bids do not look missing.
 
 frappe.listview_settings["Supplier Quotation"] = {
 	refresh(listview) {

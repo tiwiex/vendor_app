@@ -302,7 +302,7 @@ def _get_email_detail_rows(rows):
 
 def _create_rfq_opening_tasks_if_needed(rfq):
     try:
-        from rfq_opening_process.rfq_opening_process.doctype.request_for_quotation.request_for_quotation import (
+        from vendor_app.vendor_app.doctype.request_for_quotation.request_for_quotation import (
             create_quote_or_bid_opening,
             skip_supplier_quotation_opening_by_committee,
         )
@@ -2367,7 +2367,7 @@ def _enrich_opening_tasks(rows):
         )
     }
     try:
-        from rfq_opening_process.rfq_opening_process.doctype.request_for_quotation.request_for_quotation import get_supplier_quotation_opening_stage
+        from vendor_app.vendor_app.doctype.request_for_quotation.request_for_quotation import get_supplier_quotation_opening_stage
     except Exception:
         get_supplier_quotation_opening_stage = None
 
@@ -2454,7 +2454,7 @@ def _get_bid_statuses(rfq_names):
     if not rfq_names:
         return {}
     try:
-        from rfq_opening_process.rfq_opening_process.doctype.request_for_quotation.request_for_quotation import get_rfq_bid_opening_statuses
+        from vendor_app.vendor_app.doctype.request_for_quotation.request_for_quotation import get_rfq_bid_opening_statuses
 
         return get_rfq_bid_opening_statuses(rfq_names) or {}
     except Exception:

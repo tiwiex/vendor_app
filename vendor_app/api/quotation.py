@@ -680,9 +680,9 @@ def get_quotations_for_supplier():
 
 @frappe.whitelist()
 def unseal_rfq(rfq_name):
-	frappe.throw(_("RFQ opening is managed by RFQ Opening Process. Use the committee ToDo opening flow."), frappe.PermissionError)
+	frappe.throw(_("RFQ opening is managed by Vendor App. Use the committee ToDo opening flow."), frappe.PermissionError)
 
 
 @frappe.whitelist()
 def open_commercial_bid(rfq_name):
-	frappe.throw(_("Commercial bid opening is managed by RFQ Opening Process."), frappe.PermissionError)
+	frappe.throw(_("Commercial bid opening is managed by Vendor App."), frappe.PermissionError)

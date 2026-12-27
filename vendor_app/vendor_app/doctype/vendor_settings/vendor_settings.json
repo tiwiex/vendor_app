@@ -30,7 +30,18 @@
   "sync_vendor_console_users",
   "user_role_access",
   "role_guide_html",
-  "role_guide_section"
+  "role_guide_section",
+  "access_summary_section",
+  "refresh_access_summary",
+  "access_summary_html",
+  "supplier_portal_tab",
+  "supplier_portal_section",
+  "refresh_supplier_portal_access",
+  "supplier_portal_html",
+  "test_users_tab",
+  "test_users_section",
+  "restore_vendor_test_users",
+  "test_users_help"
  ],
  "fields": [
   {
@@ -178,6 +189,62 @@
    "fieldname": "role_guide_html",
    "fieldtype": "HTML",
    "label": "Role Guide"
+  },
+  {
+   "fieldname": "access_summary_section",
+   "fieldtype": "Section Break",
+   "label": "Access Summary"
+  },
+  {
+   "fieldname": "refresh_access_summary",
+   "fieldtype": "Button",
+   "label": "Refresh Access Summary"
+  },
+  {
+   "fieldname": "access_summary_html",
+   "fieldtype": "HTML",
+   "label": "Access Summary"
+  },
+  {
+   "fieldname": "supplier_portal_tab",
+   "fieldtype": "Tab Break",
+   "label": "Supplier Portal Access"
+  },
+  {
+   "fieldname": "supplier_portal_section",
+   "fieldtype": "Section Break",
+   "label": "Supplier Portal Users"
+  },
+  {
+   "fieldname": "refresh_supplier_portal_access",
+   "fieldtype": "Button",
+   "label": "Refresh Supplier Portal Access"
+  },
+  {
+   "fieldname": "supplier_portal_html",
+   "fieldtype": "HTML",
+   "label": "Supplier Portal Access"
+  },
+  {
+   "fieldname": "test_users_tab",
+   "fieldtype": "Tab Break",
+   "label": "Test Users"
+  },
+  {
+   "fieldname": "test_users_section",
+   "fieldtype": "Section Break",
+   "label": "Vendor Test Users"
+  },
+  {
+   "fieldname": "restore_vendor_test_users",
+   "fieldtype": "Button",
+   "label": "Restore Vendor Test Users"
+  },
+  {
+   "fieldname": "test_users_help",
+   "fieldtype": "HTML",
+   "label": "Test Users Help",
+   "options": "<p>Restore creates or updates dedicated supplier portal users and C&amp;P console users for vendor testing. Enter a password at restore time. Passwords are not stored in Vendor Settings.</p><ul><li>Supplier portal: supplier.a@ingentia.test, supplier.b@ingentia.test</li><li>C&amp;P console: vendor.cp@ingentia.test, vendor.approver@ingentia.test, vendor.committee1@ingentia.test, vendor.committee2@ingentia.test, vendor.evaluator@ingentia.test, vendor.unsealer@ingentia.test, vendor.switcher@ingentia.test</li></ul>"
   }
  ],
  "index_web_pages_for_search": 1,

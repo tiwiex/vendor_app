@@ -8,8 +8,51 @@ frappe.listview_settings["Request for Quotation"] = {
 			}
 			open_rfq_evaluation_dispatch(selected[0].name);
 		});
+
+		const original_after_render = listview.after_render.bind(listview);
+		listview.after_render = function() {
+			original_after_render();
+			render_rfq_bid_statuses(listview);
+		};
 	},
 };
+
+function render_rfq_bid_statuses(listview) {
+	const docs = listview.data || [];
+	const rfqNames = docs.map((doc) => doc.name).filter(Boolean);
+	if (!rfqNames.length) {
+		return;
+	}
+
+	frappe.call({
+		method: "vendor_app.vendor_app.doctype.request_for_quotation.request_for_quotation.get_rfq_bid_opening_statuses",
+		args: {
+			rfq_names: rfqNames,
+		},
+		callback(response) {
+			const statuses = response.message || {};
+			const $rows = listview.$result.find(".list-row-container");
+
+			docs.forEach((doc, index) => {
+				const status = statuses[doc.name];
+				const $row = $rows.eq(index);
+				if (!status || !$row.length) {
+					return;
+				}
+
+				const $right = $row.find(".level-right").first();
+				$right.find(".rfq-bid-opening-status").remove();
+				$(`
+					<span class="level-item rfq-bid-opening-status hidden-xs" title="${frappe.utils.escape_html(status.title || "")}">
+						<span class="indicator-pill ${frappe.utils.escape_html(status.color || "gray")} ellipsis">
+							${frappe.utils.escape_html(status.label || "")}
+						</span>
+					</span>
+				`).prependTo($right);
+			});
+		},
+	});
+}
 
 function open_rfq_evaluation_dispatch(rfqName) {
 	frappe.call({

@@ -5,7 +5,7 @@ import frappe
 
 
 def execute():
-	"""Retire vendor_app RFQ-opening artifacts now owned by rfq_opening_process.
+	"""Retire the old vendor_app unseal fields after committee opening replaced them.
 
 	This is intentionally destructive for the old custom fields/permissions, but
 	idempotent so it can run on sites already cleaned manually.

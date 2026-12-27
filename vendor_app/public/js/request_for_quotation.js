@@ -1,5 +1,4 @@
-// RFQ opening is owned by rfq_opening_process.
-// vendor_app only keeps supplier-portal conveniences on the RFQ form.
+// Vendor App owns RFQ opening, supplier-portal conveniences, and technical evaluation on the RFQ form.
 
 frappe.ui.form.on("Request for Quotation", {
 	setup(frm) {
