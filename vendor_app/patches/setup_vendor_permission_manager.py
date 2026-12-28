@@ -2,6 +2,15 @@ import frappe
 
 
 ROLES = [
+	"C&P Admin",
+	"C&P Requisition",
+	"C&P Approver",
+	"C&P Officer",
+	"C&P Evaluator",
+	"C&P Committee",
+	"C&P Unsealer",
+	"C&P Switcher",
+	"C&P Registration Approver",
 	"Vendor C&P Officer",
 	"Vendor Evaluator",
 	"Vendor Bid Opening Committee",

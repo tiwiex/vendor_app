@@ -22,6 +22,10 @@ class VendorSettingsAccessTest(unittest.TestCase):
 		self.assertIn("get_vendor_access_summary", settings_js)
 		self.assertIn("restore_vendor_test_users", settings_js)
 		self.assertIn("get_supplier_portal_access", settings_js)
+		self.assertIn("frm._vendor_console_users_synced", settings_js)
+		source = (ROOT / "vendor_app/doctype/vendor_settings/vendor_settings.py").read_text()
+		self.assertIn("if changed:", source)
+		self.assertIn('return {"added": added, "changed": changed, "roles": sorted(access_roles)}', source)
 
 	def test_restore_roster_covers_portal_and_console_users(self):
 		console_emails = {row["email"] for row in TEST_CONSOLE_USERS}

@@ -7,59 +7,53 @@ from frappe.model.document import Document
 from frappe.utils import cint
 from frappe.utils.password import update_password
 
+from vendor_app.utils.cp_roles import CP_ROLE_FIELDS, LEGACY_ROLE_ALIASES
 
-VENDOR_USER_ROLE_FIELDS = {
-	"Vendor C&P Officer": "cp_officer",
-	"Vendor Evaluator": "evaluator",
-	"Vendor Bid Opening Committee": "bid_opening_committee",
-	"Vendor Bid Unsealer": "bid_unsealer",
-	"Vendor User Switcher": "user_switcher",
-	"Requisition Approver": "requisition_approver",
-	"Vendor Registration Approver": "registration_approver",
-}
+
+VENDOR_USER_ROLE_FIELDS = CP_ROLE_FIELDS
 
 TEST_CONSOLE_USERS = [
 	{
 		"email": "vendor.cp@ingentia.test",
 		"first_name": "Vendor",
 		"last_name": "CP Officer",
-		"roles": ["Vendor C&P Officer", "Purchase User"],
+		"roles": ["C&P Admin", "C&P Officer", "Vendor C&P Officer", "Purchase User"],
 	},
 	{
 		"email": "vendor.approver@ingentia.test",
 		"first_name": "Vendor",
 		"last_name": "Requisition Approver",
-		"roles": ["Requisition Approver", "Purchase User"],
+		"roles": ["C&P Approver", "Requisition Approver", "Purchase User"],
 	},
 	{
 		"email": "vendor.committee1@ingentia.test",
 		"first_name": "Vendor",
 		"last_name": "Committee One",
-		"roles": ["Vendor Bid Opening Committee"],
+		"roles": ["C&P Committee", "Vendor Bid Opening Committee"],
 	},
 	{
 		"email": "vendor.committee2@ingentia.test",
 		"first_name": "Vendor",
 		"last_name": "Committee Two",
-		"roles": ["Vendor Bid Opening Committee"],
+		"roles": ["C&P Committee", "Vendor Bid Opening Committee"],
 	},
 	{
 		"email": "vendor.evaluator@ingentia.test",
 		"first_name": "Vendor",
 		"last_name": "Evaluator",
-		"roles": ["Vendor Evaluator"],
+		"roles": ["C&P Evaluator", "Vendor Evaluator"],
 	},
 	{
 		"email": "vendor.unsealer@ingentia.test",
 		"first_name": "Vendor",
 		"last_name": "Unsealer",
-		"roles": ["Vendor Bid Unsealer"],
+		"roles": ["C&P Unsealer", "Vendor Bid Unsealer"],
 	},
 	{
 		"email": "vendor.switcher@ingentia.test",
 		"first_name": "Vendor",
 		"last_name": "User Switcher",
-		"roles": ["Vendor C&P Officer", "Vendor User Switcher", "Purchase User"],
+		"roles": ["C&P Officer", "C&P Switcher", "Vendor C&P Officer", "Vendor User Switcher", "Purchase User"],
 	},
 ]
 
@@ -91,17 +85,10 @@ class VendorSettings(Document):
 				continue
 			for role, fieldname in VENDOR_USER_ROLE_FIELDS.items():
 				should_have = bool(row.get(fieldname))
-				existing = frappe.db.exists("Has Role", {"parent": row.user, "role": role})
-				if should_have and not existing:
-					frappe.get_doc({
-						"doctype": "Has Role",
-						"parent": row.user,
-						"parenttype": "User",
-						"parentfield": "roles",
-						"role": role,
-					}).insert(ignore_permissions=True)
-				elif not should_have and existing:
-					frappe.delete_doc("Has Role", existing, ignore_permissions=True, force=True)
+				_set_user_role(row.user, role, should_have)
+				legacy_role = LEGACY_ROLE_ALIASES.get(role)
+				if legacy_role:
+					_set_user_role(row.user, legacy_role, should_have)
 			frappe.clear_cache(user=row.user)
 
 	def _table_exists(self, doctype_name):
@@ -115,8 +102,10 @@ class VendorSettings(Document):
 def setup_vendor_access_control():
 	_require_settings_manager()
 	from vendor_app.patches.setup_vendor_permission_manager import execute
+	from vendor_app.patches.setup_cp_roles_and_department_requisitions import execute as setup_cp_roles
 
 	execute()
+	setup_cp_roles()
 	return {"status": "success", "message": "Vendor access control setup complete."}
 
 
@@ -142,6 +131,7 @@ def sync_vendor_console_users(add_only=1):
 		as_dict=True,
 	)
 	added = 0
+	changed = 0
 	seen = set()
 	for item in users:
 		user = item.user
@@ -150,18 +140,28 @@ def sync_vendor_console_users(add_only=1):
 		if not row:
 			row = settings.append("user_role_access", {"user": user})
 			added += 1
+			changed += 1
 		roles = {r.role for r in frappe.get_all("Has Role", filters={"parent": user}, fields=["role"])}
-		matched_roles = sorted(access_roles.intersection(roles))
-		if hasattr(row, "access_roles"):
-			row.access_roles = ", ".join(matched_roles)
+		matched_roles = ", ".join(sorted(access_roles.intersection(roles)))
+		if hasattr(row, "access_roles") and (row.access_roles or "") != matched_roles:
+			row.access_roles = matched_roles
+			changed += 1
 		for role, fieldname in VENDOR_USER_ROLE_FIELDS.items():
-			row.set(fieldname, 1 if role in roles else 0)
+			legacy_role = LEGACY_ROLE_ALIASES.get(role)
+			value = 1 if role in roles or (legacy_role and legacy_role in roles) else 0
+			if cint(row.get(fieldname)) != value:
+				row.set(fieldname, value)
+				changed += 1
 	if not int(add_only or 0):
-		settings.set("user_role_access", [row for row in (settings.user_role_access or []) if row.user in seen])
-	settings.flags.ignore_version = True
-	settings.save(ignore_permissions=True)
-	frappe.db.commit()
-	return {"added": added, "roles": sorted(access_roles)}
+		kept = [row for row in (settings.user_role_access or []) if row.user in seen]
+		if len(kept) != len(settings.user_role_access or []):
+			settings.set("user_role_access", kept)
+			changed += 1
+	if changed:
+		settings.flags.ignore_version = True
+		settings.save(ignore_permissions=True)
+		frappe.db.commit()
+	return {"added": added, "changed": changed, "roles": sorted(access_roles)}
 
 
 @frappe.whitelist()
@@ -259,8 +259,10 @@ def restore_vendor_test_users(password=None):
 		frappe.throw(_("Enter a test password of at least 8 characters."))
 
 	from vendor_app.patches.setup_vendor_permission_manager import execute
+	from vendor_app.patches.setup_cp_roles_and_department_requisitions import execute as setup_cp_roles
 
 	execute()
+	setup_cp_roles()
 	created = []
 	updated = []
 	for spec in TEST_CONSOLE_USERS:
@@ -405,6 +407,22 @@ def _user_status_row(email, access_type, roles, supplier=None):
 	}
 
 
+def _set_user_role(user, role, should_have):
+	if not role or not frappe.db.exists("Role", role):
+		return
+	existing = frappe.db.exists("Has Role", {"parent": user, "role": role})
+	if should_have and not existing:
+		frappe.get_doc({
+			"doctype": "Has Role",
+			"parent": user,
+			"parenttype": "User",
+			"parentfield": "roles",
+			"role": role,
+		}).insert(ignore_permissions=True)
+	elif not should_have and existing:
+		frappe.delete_doc("Has Role", existing, ignore_permissions=True, force=True)
+
+
 def _console_views_for_roles(settings, roles):
 	views = []
 	for row in settings.get("console_permissions") or []:
@@ -417,6 +435,7 @@ def _console_views_for_roles(settings, roles):
 def _get_console_access_roles(settings):
 	roles = set(VENDOR_USER_ROLE_FIELDS)
 	roles.update({"System Manager", "Purchase Manager", "Purchase User", "Ingentia User Switcher"})
+	roles.update(LEGACY_ROLE_ALIASES.values())
 	for row in settings.get("console_permissions") or []:
 		for fieldname in (
 			"allowed_roles",
@@ -439,5 +458,5 @@ def _split_roles(value):
 def _require_settings_manager():
 	if frappe.session.user == "Administrator":
 		return
-	if "System Manager" not in frappe.get_roles():
-		frappe.throw(_("Only a System Manager can manage vendor access."), frappe.PermissionError)
+	if not {"System Manager", "C&P Admin"}.intersection(frappe.get_roles()):
+		frappe.throw(_("Only a System Manager or C&P Admin can manage vendor access."), frappe.PermissionError)

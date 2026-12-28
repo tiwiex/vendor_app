@@ -62,7 +62,7 @@ class CPConsole {
 		return [
 			{ key: "dashboard", group: "Overview", label: __("Dashboard") },
 			{ key: "requisitions", group: "Procurement", label: __("Requisition"), route: ["List", "Material Request"] },
-			{ key: "requisition-items", group: "Procurement", label: __("Source Items"), permission_key: "requisitions" },
+			{ key: "requisition-items", group: "Procurement", label: __("Source Items"), permission_key: "rfqs" },
 			{ key: "rfqs", group: "Procurement", label: __("RFQs"), route: ["List", "Request for Quotation"] },
 			{ key: "supplier-quotations", group: "Procurement", label: __("Supplier Quotations"), route: ["List", "Supplier Quotation"] },
 			{ key: "purchase-orders", group: "Procurement", label: __("Purchase Orders"), route: ["List", "Purchase Order"] },
@@ -74,6 +74,7 @@ class CPConsole {
 			{ key: "documents", group: "Admin", label: __("Documents"), permission_key: "requirements" },
 			{ key: "development-tools", group: "Admin", label: __("Development Tools"), permission_key: "requirements" },
 			{ key: "requirements", group: "Admin", label: __("Requirements"), route: ["List", "Vendor Requirement"] },
+			{ key: "action-log", group: "Admin", label: __("Action Log"), route: ["List", "CP Action Log"] },
 			{ key: "setup-rfq", group: "Setup", label: __("RFQ Opening Settings"), permission_key: "settings", modal: { type: "form", doctype: "RFQ Opening Settings", name: "RFQ Opening Settings" } },
 			{ key: "setup-vendor", group: "Setup", label: __("Vendor Settings"), permission_key: "settings", modal: { type: "form", doctype: "Vendor Settings", name: "Vendor Settings" } },
 			{ key: "setup-committees", group: "Setup", label: __("Committees"), permission_key: "committee", modal: { type: "list", doctype: "Committee" } },
@@ -399,6 +400,7 @@ class CPConsole {
 			"Vendor Requirement",
 			"Vendor Registration",
 			"Supplier",
+			"CP Action Log",
 		];
 	}
 
@@ -437,6 +439,7 @@ class CPConsole {
 			"Vendor Settings",
 			"Vendor Requirement",
 			"Vendor Registration",
+			"CP Action Log",
 		];
 
 		if (supplierDoctypes.includes(doctype)) {
@@ -513,7 +516,7 @@ class CPConsole {
 			return;
 		}
 
-		const activeViews = ["dashboard", "requisitions", "rfqs", "supplier-quotations", "purchase-orders", "vendor-registrations", "committee", "todos", "settings"];
+		const activeViews = ["dashboard", "requisitions", "rfqs", "supplier-quotations", "purchase-orders", "vendor-registrations", "committee", "todos", "settings", "action-log"];
 		if (activeViews.includes(this.currentView)) {
 			this.refresh({ silent: true });
 		}
@@ -698,6 +701,7 @@ class CPConsole {
 		if (view.key === "documents") return this.render_documentation_hub();
 		if (view.key === "development-tools") return this.load_development_tools();
 		if (view.key === "requirements") return this.load_requirements();
+		if (view.key === "action-log") return this.render_table(this.get_filtered(this.data.action_logs || []), this.action_log_columns());
 		if (view.key === "committee") return this.render_committees_view();
 		if (view.key === "todos") return this.render_table(this.get_filtered(this.data.my_opening_tasks || []), this.todo_columns());
 		this.render_setup();
@@ -719,6 +723,7 @@ class CPConsole {
 			documents: __("Reference documents, process maps, and implementation logs."),
 			"development-tools": __("Product documents, epics, stories, and delivery evidence for the vendor app."),
 			requirements: __("C&P requirements tracker, coverage status, scope decisions, and implementation notes."),
+			"action-log": __("Requisition and console action steps, including who acted and when."),
 			"setup-rfq": __("Open RFQ opening rules and bid process settings in a modal."),
 			"setup-vendor": __("Open C&P permissions, user role access, portal copy, and notifications in a modal."),
 			"setup-committees": __("Open committee records in a modal list."),
@@ -730,31 +735,31 @@ class CPConsole {
 	render_dashboard() {
 		const summary = this.data.summary || {};
 		const cards = [
-			["pending-requisition-approvals", __("Requisition Approvals"), summary.pending_requisition_approvals || 0, __("Submitted requests awaiting approver action")],
-			["submitted-rfqs", __("Submitted RFQs"), summary.submitted_rfqs || 0, __("Active procurement documents")],
-			["due-opening", __("Due for Opening"), summary.rfqs_due_for_opening || 0, __("Closed RFQs awaiting committee action")],
-			["sealed-quotations", __("Sealed Quotations"), summary.sealed_supplier_quotations || 0, __("Submitted bids still protected")],
-			["technical-opened", __("Technical Opened"), summary.technical_opened_quotations || 0, __("Commercial values remain sealed")],
-			["commercial-opened", __("Commercial Opened"), summary.commercial_opened_quotations || 0, __("Ready for comparison and evaluation")],
-			["open-purchase-orders", __("Open POs"), summary.open_purchase_orders || 0, __("Submitted purchase orders not fully closed")],
-			["pending-vendor-registrations", __("Vendor Registrations"), summary.pending_vendor_registrations || 0, __("Onboarding requests awaiting review")],
-			["suppliers", __("Suppliers"), summary.suppliers || 0, __("Supplier master records")],
-		];
+			["pending-requisition-approvals", __("Requisition Approvals"), summary.pending_requisition_approvals || 0, __("Submitted requests awaiting approver action"), "requisitions"],
+			["submitted-rfqs", __("Submitted RFQs"), summary.submitted_rfqs || 0, __("Active procurement documents"), "rfqs"],
+			["due-opening", __("Due for Opening"), summary.rfqs_due_for_opening || 0, __("Closed RFQs awaiting committee action"), "rfqs"],
+			["sealed-quotations", __("Sealed Quotations"), summary.sealed_supplier_quotations || 0, __("Submitted bids still protected"), "supplier-quotations"],
+			["technical-opened", __("Technical Opened"), summary.technical_opened_quotations || 0, __("Commercial values remain sealed"), "supplier-quotations"],
+			["commercial-opened", __("Commercial Opened"), summary.commercial_opened_quotations || 0, __("Ready for comparison and evaluation"), "supplier-quotations"],
+			["open-purchase-orders", __("Open POs"), summary.open_purchase_orders || 0, __("Submitted purchase orders not fully closed"), "purchase-orders"],
+			["pending-vendor-registrations", __("Vendor Registrations"), summary.pending_vendor_registrations || 0, __("Onboarding requests awaiting review"), "vendor-registrations"],
+			["suppliers", __("Suppliers"), summary.suppliers || 0, __("Supplier master records"), "suppliers"],
+		].filter((card) => this.can_view(card[4]));
 		this.set_content(`
 			<div class="cp-console-dashboard">
 				<div class="cp-console-cards">
 					${cards.map(([key, label, value, detail]) => `<button class="cp-console-card" type="button" data-summary="${this.escape(key)}"><span>${this.escape(label)}</span><strong>${this.int(value)}</strong><em>${this.escape(detail)}</em></button>`).join("")}
 				</div>
-				<div class="cp-console-grid two">
-					<section class="cp-console-panel">
+				${this.can_view("rfqs") || this.can_view("todos") ? `<div class="cp-console-grid two">
+					${this.can_view("rfqs") ? `<section class="cp-console-panel">
 						<div class="cp-console-panel-head"><strong>${__("RFQ Pipeline")}</strong><button class="btn btn-xs btn-default" data-summary="submitted-rfqs">${__("View")}</button></div>
 						${this.render_mini_rfqs(this.data.recent_rfqs || [])}
-					</section>
-					<section class="cp-console-panel">
+					</section>` : ""}
+					${this.can_view("todos") ? `<section class="cp-console-panel">
 						<div class="cp-console-panel-head"><strong>${__("Opening Tasks")}</strong><button class="btn btn-xs btn-default" data-summary="opening-tasks">${__("View")}</button></div>
 						${this.render_mini_tasks((this.data.my_opening_tasks || []).length ? this.data.my_opening_tasks : (this.data.committee_tasks || []))}
-					</section>
-				</div>
+					</section>` : ""}
+				</div>` : ""}
 			</div>
 		`);
 	}
@@ -1266,6 +1271,7 @@ class CPConsole {
 	}
 
 	load_suppliers({ start = 0, append = false, reset = false, silent = false, force = false } = {}) {
+		if (!this.can_view("suppliers")) return;
 		if (this.supplierLoadInFlight) return;
 		const requestedStart = reset ? 0 : start;
 		const cacheKey = this.get_suppliers_cache_key(requestedStart);
@@ -1377,6 +1383,25 @@ class CPConsole {
 				this.wrapper.find(".cp-console-content").html(`<div class="cp-console-empty text-danger">${__("Unable to load RFQs.")}</div>`);
 			},
 		});
+	}
+
+	action_log_columns() {
+		return [
+			{ label: __("When"), key: "action_time" },
+			{ label: __("User"), key: "user" },
+			{ label: __("Action"), key: "action" },
+			{
+				label: __("Document"),
+				render: (row) => {
+					if (!row.reference_name) return "";
+					if (row.reference_doctype === "Material Request") {
+						return `<button class="btn btn-xs btn-default" data-form-modal="Material Request" data-name="${this.escape(row.reference_name)}">${this.escape(row.reference_name)}</button>`;
+					}
+					return this.escape(row.reference_name);
+				},
+			},
+			{ label: __("Details"), key: "details" },
+		];
 	}
 
 	requisition_columns() {
@@ -3222,6 +3247,16 @@ class CPConsole {
 
 	open_backend_form_modal(doctype, name, sourceDialog, options = {}) {
 		if (!doctype || (!name && !options.isNew)) return;
+		if (doctype === "Material Request" && name && !options.isNew && !options.resolved) {
+			frappe.call({
+				method: "vendor_app.api.console.get_open_requisition_name",
+				args: { name },
+				callback: (r) => {
+					this.open_backend_form_modal(doctype, r.message || name, sourceDialog, { ...options, resolved: true });
+				},
+			});
+			return;
+		}
 		const route = options.isNew ? this.get_new_form_url(doctype) : this.get_form_url(doctype, name);
 		if (sourceDialog) sourceDialog.hide();
 		const title = options.isNew ? __("New {0}", [__(doctype)]) : `${__(doctype)}: ${name}`;

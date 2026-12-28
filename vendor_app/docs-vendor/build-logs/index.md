@@ -4,6 +4,10 @@ Entries are listed in reverse chronological order.
 
 | Date | Entry | Epic | Story | Status |
 |---|---|---|---|---|
+| 2026-12-28 | [Show C&P action steps in the admin console](2026-12-28-us-vnd-002-11-console-action-log.md) | `EPIC-VND-002` | `US-VND-002-11` | In progress |
+| 2026-12-28 | [Amend returned requisitions without a cancel step](2026-12-28-us-vnd-002-10-returned-requisition-amend.md) | `EPIC-VND-002` | `US-VND-002-10` | In progress |
+| 2026-12-27 | [Manage C&P roles and department requisitions](2026-12-27-us-vnd-002-09-cp-roles-and-department-requisitions.md) | `EPIC-VND-002` | `US-VND-002-09` | In progress |
+| 2026-12-27 | [Stop Vendor Settings from auto-refreshing](2026-12-27-us-vnd-003-04-vendor-settings-refresh-loop.md) | `EPIC-VND-003` | `US-VND-003-04` | In progress |
 | 2026-12-27 | [Manage vendor test users and portal or console access](2026-12-27-us-vnd-003-04-vendor-settings-and-test-users.md) | `EPIC-VND-003` | `US-VND-003-04` | In progress |
 | 2026-12-27 | [Show Material Request as Requisition with REQ- naming](2026-12-27-us-vnd-002-08-requisition-label-and-req-naming.md) | `EPIC-VND-002` | `US-VND-002-08` | In progress |
 | 2026-12-27 | [Watch C&P Console for new records](2026-12-27-us-vnd-002-07-console-live-record-watcher.md) | `EPIC-VND-002` | `US-VND-002-07` | In progress |
