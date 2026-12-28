@@ -9,12 +9,23 @@ from frappe import _
 from frappe.utils import cint, get_datetime, now_datetime, validate_email_address, get_url_to_form, escape_html
 
 from vendor_app.api.sourcing import consolidate_rfq_items, get_rfq_qty_by_mr_item, make_request_for_quotation
+from vendor_app.utils.cp_action_log import get_recent_action_logs, log_cp_action
+from vendor_app.utils.requisition_amend import amend_returned_requisition, resolve_open_requisition_name
 
 
-ADMIN_ROLES = {"System Manager", "Purchase Manager"}
+ADMIN_ROLES = {"System Manager", "Purchase Manager", "C&P Admin"}
 STORY_STATES = ("Proposed", "Ready", "In progress", "In review", "Done", "Blocked")
 FINAL_APPROVAL_TODO_PREFIX = "Complete final technical approval for evaluation"
 VENDOR_CONSOLE_ROLES = {
+    "C&P Admin",
+    "C&P Requisition",
+    "C&P Approver",
+    "C&P Officer",
+    "C&P Evaluator",
+    "C&P Committee",
+    "C&P Unsealer",
+    "C&P Switcher",
+    "C&P Registration Approver",
     "Vendor C&P Officer",
     "Vendor Evaluator",
     "Vendor Bid Opening Committee",
@@ -27,89 +38,94 @@ DEFAULT_CONSOLE_PERMISSIONS = [
     {
         "view_key": "dashboard",
         "label": "Dashboard",
-        "allowed_roles": "Vendor C&P Officer, Vendor Evaluator, Vendor Bid Opening Committee, Vendor Bid Unsealer, Vendor User Switcher, Purchase Manager, System Manager",
+        "allowed_roles": "C&P Admin, C&P Officer, C&P Requisition, C&P Approver, C&P Evaluator, C&P Committee, C&P Unsealer, C&P Switcher, Vendor C&P Officer, Vendor Evaluator, Vendor Bid Opening Committee, Vendor Bid Unsealer, Vendor User Switcher, Purchase Manager, System Manager",
     },
     {
         "view_key": "rfqs",
         "label": "RFQs",
-        "allowed_roles": "Vendor C&P Officer, Vendor Bid Opening Committee, Vendor Bid Unsealer, Purchase User, Purchase Manager, System Manager",
-        "create_roles": "Vendor C&P Officer, Purchase User, Purchase Manager, System Manager",
-        "edit_roles": "Vendor C&P Officer, Purchase User, Purchase Manager, System Manager",
+        "allowed_roles": "C&P Admin, C&P Officer, C&P Committee, C&P Unsealer, Vendor C&P Officer, Vendor Bid Opening Committee, Vendor Bid Unsealer, Purchase Manager, System Manager",
+        "create_roles": "C&P Admin, C&P Officer, Vendor C&P Officer, Purchase Manager, System Manager",
+        "edit_roles": "C&P Admin, C&P Officer, Vendor C&P Officer, Purchase Manager, System Manager",
         "allow_create": 1,
     },
     {
         "view_key": "requisitions",
         "label": "Requisition",
-        "allowed_roles": "Vendor C&P Officer, Requisition Approver, Purchase User, Purchase Manager, System Manager",
-        "create_roles": "Vendor C&P Officer, Purchase User, Purchase Manager, System Manager",
-        "edit_roles": "Vendor C&P Officer, Requisition Approver, Purchase User, Purchase Manager, System Manager",
-        "manage_roles": "Requisition Approver, Purchase Manager, System Manager",
+        "allowed_roles": "C&P Admin, C&P Officer, C&P Requisition, C&P Approver, Vendor C&P Officer, Requisition Approver, Purchase Manager, System Manager",
+        "create_roles": "C&P Admin, C&P Officer, C&P Requisition, Vendor C&P Officer, Purchase Manager, System Manager",
+        "edit_roles": "C&P Admin, C&P Officer, C&P Requisition, C&P Approver, Vendor C&P Officer, Requisition Approver, Purchase Manager, System Manager",
+        "manage_roles": "C&P Admin, C&P Approver, Requisition Approver, Purchase Manager, System Manager",
         "allow_create": 1,
     },
     {
         "view_key": "supplier-quotations",
         "label": "Supplier Quotations",
-        "allowed_roles": "Vendor Evaluator, Vendor Bid Opening Committee, Vendor Bid Unsealer, Purchase Manager, System Manager",
+        "allowed_roles": "C&P Admin, C&P Evaluator, C&P Committee, C&P Unsealer, Vendor Evaluator, Vendor Bid Opening Committee, Vendor Bid Unsealer, Purchase Manager, System Manager",
     },
     {
         "view_key": "purchase-orders",
         "label": "Purchase Orders",
-        "allowed_roles": "Vendor C&P Officer, Purchase User, Purchase Manager, System Manager",
-        "create_roles": "Vendor C&P Officer, Purchase User, Purchase Manager, System Manager",
-        "edit_roles": "Vendor C&P Officer, Purchase User, Purchase Manager, System Manager",
+        "allowed_roles": "C&P Admin, C&P Officer, Vendor C&P Officer, Purchase Manager, System Manager",
+        "create_roles": "C&P Admin, C&P Officer, Vendor C&P Officer, Purchase Manager, System Manager",
+        "edit_roles": "C&P Admin, C&P Officer, Vendor C&P Officer, Purchase Manager, System Manager",
         "allow_create": 1,
     },
 
     {
         "view_key": "vendor-registrations",
         "label": "Vendor Registrations",
-        "allowed_roles": "Vendor C&P Officer, Vendor Registration Approver, Purchase Manager, System Manager",
-        "edit_roles": "Vendor C&P Officer, Vendor Registration Approver, Purchase Manager, System Manager",
-        "manage_roles": "Vendor Registration Approver, Purchase Manager, System Manager",
+        "allowed_roles": "C&P Admin, C&P Officer, C&P Registration Approver, Vendor C&P Officer, Vendor Registration Approver, Purchase Manager, System Manager",
+        "edit_roles": "C&P Admin, C&P Officer, C&P Registration Approver, Vendor C&P Officer, Vendor Registration Approver, Purchase Manager, System Manager",
+        "manage_roles": "C&P Admin, C&P Registration Approver, Vendor Registration Approver, Purchase Manager, System Manager",
         "allow_manage": 1,
     },
     {
         "view_key": "suppliers",
         "label": "Suppliers",
-        "allowed_roles": "Vendor C&P Officer, Vendor Evaluator, Vendor Registration Approver, Purchase Manager, System Manager",
-        "create_roles": "Vendor C&P Officer, Purchase Manager, System Manager",
-        "edit_roles": "Vendor C&P Officer, Vendor Registration Approver, Purchase Manager, System Manager",
-        "manage_roles": "Vendor C&P Officer, Vendor Registration Approver, Purchase Manager, System Manager",
+        "allowed_roles": "C&P Admin, C&P Officer, C&P Evaluator, C&P Registration Approver, Vendor C&P Officer, Vendor Evaluator, Vendor Registration Approver, Purchase Manager, System Manager",
+        "create_roles": "C&P Admin, C&P Officer, Vendor C&P Officer, Purchase Manager, System Manager",
+        "edit_roles": "C&P Admin, C&P Officer, C&P Registration Approver, Vendor C&P Officer, Vendor Registration Approver, Purchase Manager, System Manager",
+        "manage_roles": "C&P Admin, C&P Officer, C&P Registration Approver, Vendor C&P Officer, Vendor Registration Approver, Purchase Manager, System Manager",
         "allow_create": 1,
         "allow_manage": 1,
     },
     {
         "view_key": "committee",
         "label": "Committees",
-        "allowed_roles": "Vendor C&P Officer, Vendor Bid Opening Committee, Vendor Bid Unsealer, Purchase Manager, System Manager",
-        "manage_roles": "Vendor C&P Officer, Vendor Registration Approver, Purchase Manager, System Manager",
-        "open_bid_roles": "Vendor Bid Opening Committee, Vendor Bid Unsealer, Purchase Manager, System Manager",
+        "allowed_roles": "C&P Admin, C&P Officer, C&P Committee, C&P Unsealer, Vendor C&P Officer, Vendor Bid Opening Committee, Vendor Bid Unsealer, Purchase Manager, System Manager",
+        "manage_roles": "C&P Admin, C&P Officer, C&P Registration Approver, Vendor C&P Officer, Vendor Registration Approver, Purchase Manager, System Manager",
+        "open_bid_roles": "C&P Committee, C&P Unsealer, Vendor Bid Opening Committee, Vendor Bid Unsealer, Purchase Manager, System Manager",
         "allow_manage": 1,
         "allow_open_bid": 1,
     },
     {
         "view_key": "todos",
         "label": "Opening Tasks",
-        "allowed_roles": "Vendor Bid Opening Committee, Vendor Bid Unsealer, Purchase Manager, System Manager",
-        "open_bid_roles": "Vendor Bid Opening Committee, Vendor Bid Unsealer, Purchase Manager, System Manager",
+        "allowed_roles": "C&P Admin, C&P Committee, C&P Unsealer, Vendor Bid Opening Committee, Vendor Bid Unsealer, Purchase Manager, System Manager",
+        "open_bid_roles": "C&P Committee, C&P Unsealer, Vendor Bid Opening Committee, Vendor Bid Unsealer, Purchase Manager, System Manager",
         "allow_open_bid": 1,
     },
     {
         "view_key": "settings",
         "label": "RFQ Settings",
-        "allowed_roles": "Purchase Manager, System Manager",
-        "manage_roles": "Purchase Manager, System Manager",
-        "switch_user_roles": "Vendor User Switcher, Ingentia User Switcher, Purchase Manager, System Manager",
+        "allowed_roles": "C&P Admin, Purchase Manager, System Manager",
+        "manage_roles": "C&P Admin, Purchase Manager, System Manager",
+        "switch_user_roles": "C&P Admin, C&P Switcher, Vendor User Switcher, Purchase Manager, System Manager",
         "allow_manage": 1,
         "allow_switch_user": 1,
     },
     {
         "view_key": "requirements",
         "label": "Requirements",
-        "allowed_roles": "Vendor C&P Officer, Vendor Evaluator, Vendor Bid Opening Committee, Purchase Manager, System Manager",
-        "edit_roles": "Vendor C&P Officer, Purchase Manager, System Manager",
-        "manage_roles": "Vendor C&P Officer, Purchase Manager, System Manager",
+        "allowed_roles": "C&P Admin, C&P Officer, C&P Evaluator, C&P Committee, Vendor C&P Officer, Vendor Evaluator, Vendor Bid Opening Committee, Purchase Manager, System Manager",
+        "edit_roles": "C&P Admin, C&P Officer, Vendor C&P Officer, Purchase Manager, System Manager",
+        "manage_roles": "C&P Admin, C&P Officer, Vendor C&P Officer, Purchase Manager, System Manager",
         "allow_manage": 1,
+    },
+    {
+        "view_key": "action-log",
+        "label": "Action Log",
+        "allowed_roles": "C&P Admin, Purchase Manager, System Manager",
     },
 ]
 
@@ -335,10 +351,15 @@ def get_console_data(company=None):
     )
 
     permissions = _get_view_permissions()
+    action_logs = []
+    if _can_view_area("action-log", permissions):
+        action_logs = _safe_console_section("action_logs", get_recent_action_logs, company, fallback=[])
 
-    supplier_payload = _safe_console_section(
-        "recent_suppliers", get_suppliers, limit_start=0, limit=50, fallback={"rows": [], "count": 0}
-    )
+    supplier_payload = {"rows": [], "count": 0}
+    if _can_view_area("suppliers", permissions):
+        supplier_payload = _safe_console_section(
+            "recent_suppliers", get_suppliers, limit_start=0, limit=50, fallback={"rows": [], "count": 0}
+        )
     summary = _safe_console_section(
         "summary",
         _get_summary,
@@ -371,6 +392,7 @@ def get_console_data(company=None):
         "committees": _get_committees(),
         "my_opening_tasks": my_tasks,
         "committee_tasks": committee_tasks,
+        "action_logs": action_logs,
     }
 
 
@@ -399,6 +421,13 @@ def approve_requisition(name):
     doc.db_set("custom_requisition_approved_by", frappe.session.user, update_modified=False)
     doc.db_set("custom_requisition_approved_on", now_datetime(), update_modified=False)
     doc.add_comment("Comment", _("Requisition approved by {0}.").format(frappe.session.user))
+    log_cp_action(
+        "Approved",
+        "Material Request",
+        doc.name,
+        details=_("Requisition approved by {0}.").format(frappe.session.user),
+        company=doc.get("company"),
+    )
     _close_requisition_approval_todos(doc.name)
     _notify_cp_officers_requisition_approved(doc)
     return {"status": "Approved", "message": _("Requisition approved. C&P can now create the RFQ.")}
@@ -420,9 +449,34 @@ def return_requisition(name, reason=None):
     doc.db_set("custom_requisition_approved_on", now_datetime(), update_modified=False)
     doc.db_set("custom_requisition_return_reason", reason, update_modified=False)
     doc.add_comment("Comment", _("Requisition returned by {0}: {1}").format(frappe.session.user, reason))
+    log_cp_action(
+        "Returned",
+        "Material Request",
+        doc.name,
+        details=_("Requisition returned by {0}: {1}").format(frappe.session.user, reason),
+        company=doc.get("company"),
+    )
     _close_requisition_approval_todos(doc.name)
-    _notify_requisition_owner_returned(doc, reason)
-    return {"status": "Returned", "message": _("Requisition returned to the requester.")}
+    doc.reload()
+    amended = amend_returned_requisition(doc)
+    _notify_requisition_owner_returned(amended, reason)
+    return {
+        "status": "Returned",
+        "amended_name": amended.name,
+        "message": _("Requisition returned. The requester can edit {0} and submit it again.").format(amended.name),
+    }
+
+
+@frappe.whitelist()
+def get_open_requisition_name(name):
+    if not name or not frappe.db.exists("Material Request", name):
+        frappe.throw(_("Select a valid Material Request."))
+    doc = frappe.get_doc("Material Request", name)
+    doc.check_permission("read")
+    open_name = resolve_open_requisition_name(name)
+    if open_name != name and frappe.db.exists("Material Request", open_name):
+        frappe.get_doc("Material Request", open_name).check_permission("read")
+    return open_name
 
 
 @frappe.whitelist()
@@ -789,6 +843,13 @@ def switch_console_user(user, reason=None):
             "content": reason,
         }
     ).insert(ignore_permissions=True)
+    log_cp_action(
+        "User Switched",
+        "User",
+        user,
+        details=_("User {0} switched to {1} from C&P Console").format(frappe.session.user, user),
+        user=frappe.session.user,
+    )
     frappe.local.login_manager.impersonate(user)
     return {"status": "success", "user": user, "message": _("Switched to {0}").format(user)}
 
@@ -1488,7 +1549,7 @@ def _can_switch_user(permissions=None):
     if not _vendor_setting_enabled("enable_console_user_switching", True):
         return False
     roles = set(frappe.get_roles())
-    if {"Vendor User Switcher", "Ingentia User Switcher"}.intersection(roles):
+    if {"C&P Switcher", "Vendor User Switcher"}.intersection(roles):
         return True
     permissions = permissions or _get_view_permissions()
     return any(
@@ -1767,6 +1828,8 @@ def _get_recent_requisitions(company=None):
     fields = ["name", "status", "docstatus", "company", "transaction_date", "schedule_date", "material_request_type", "owner", "modified"]
     if frappe.db.has_column("Material Request", "custom_requisition_approval_state"):
         fields.extend(["custom_requisition_approval_state", "custom_requisition_approved_by", "custom_requisition_approved_on", "custom_requisition_return_reason"])
+    if frappe.db.has_column("Material Request", "amended_from"):
+        fields.append("amended_from")
     filters = {}
     if company and frappe.db.has_column("Material Request", "company"):
         filters["company"] = company
@@ -1779,6 +1842,14 @@ def _get_recent_requisitions(company=None):
         limit=30,
     )
     rows = [row for row in rows if frappe.has_permission("Material Request", "read", row.name)]
+    rows = [
+        row
+        for row in rows
+        if not (
+            row.get("docstatus") == 2
+            and frappe.db.exists("Material Request", {"amended_from": row.name})
+        )
+    ]
     for row in rows:
         row["title"] = row.name
         row["approval_state"] = _effective_requisition_state(row)
@@ -2405,7 +2476,7 @@ def _get_summary(company, rfqs, requisitions, supplier_quotations, purchase_orde
         "open_purchase_orders": _get_open_purchase_order_count(company),
         "pending_vendor_registrations": sum(1 for row in vendor_registrations if row.get("status") == "Pending Review"),
         "vendor_registrations": len(vendor_registrations),
-        "suppliers": frappe.db.count("Supplier"),
+        "suppliers": frappe.db.count("Supplier") if _can_view_area("suppliers") else 0,
     }
 
 
@@ -2426,7 +2497,7 @@ def _get_pending_requisition_count(company=None):
     if company and frappe.db.has_column("Material Request", "company"):
         filters["company"] = company
     try:
-        return frappe.db.count("Material Request", filters=filters)
+        return len(frappe.get_list("Material Request", filters=filters, pluck="name"))
     except Exception:
         return 0
 
@@ -2579,8 +2650,8 @@ def _document_status_color(status, docstatus=None):
 
 
 def _require_requisition_approver():
-    if not _has_any_role({"Requisition Approver", "Purchase Manager", "System Manager"}):
-        frappe.throw(_("You need the Requisition Approver role to treat requisitions."), frappe.PermissionError)
+    if not _has_any_role({"C&P Admin", "C&P Approver", "Requisition Approver", "Purchase Manager", "System Manager"}):
+        frappe.throw(_("You need the C&P Approver role to treat requisitions."), frappe.PermissionError)
 
 
 def _default_requisition_state(doc_or_row):
@@ -2618,7 +2689,7 @@ def _get_pending_requisition_approval_count(company=None):
     if frappe.db.has_column("Material Request", "custom_requisition_approval_state"):
         filters["custom_requisition_approval_state"] = ["in", ["", "Draft", "Pending Approval"]]
     try:
-        return frappe.db.count("Material Request", filters=filters)
+        return len(frappe.get_list("Material Request", filters=filters, pluck="name"))
     except Exception:
         return 0
 
@@ -2638,7 +2709,7 @@ def _get_role_users(role):
 
 
 def _get_requisition_approvers():
-    users = set(_get_role_users("Requisition Approver"))
+    users = set(_get_role_users("Requisition Approver")) | set(_get_role_users("C&P Approver"))
     users.discard("Administrator")
     users.discard("Guest")
     return sorted(users)
@@ -2647,7 +2718,7 @@ def _get_requisition_approvers():
 def handle_material_request_submit(doc, method=None):
     if not frappe.db.has_column("Material Request", "custom_requisition_approval_state"):
         return
-    if doc.get("custom_requisition_approval_state") in (None, "", "Draft"):
+    if doc.get("custom_requisition_approval_state") in (None, "", "Draft", "Returned"):
         doc.db_set("custom_requisition_approval_state", "Pending Approval", update_modified=False)
     _create_requisition_approval_todos(doc)
     _email_requisition_approvers(doc)

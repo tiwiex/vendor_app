@@ -20,3 +20,6 @@ This epic covers the upstream internal procurement flow before supplier engageme
 | [US-VND-002-06](../stories/US-VND-002-06-console-navigation-and-source-item-stability.md) | Harden console navigation and source-item workspace stability | In progress | `CP-S1-04`, `CP-S2-03` |
 | [US-VND-002-07](../stories/US-VND-002-07-console-live-record-watcher.md) | Watch C&P Console for new records | In progress | `CP-X02` |
 | [US-VND-002-08](../stories/US-VND-002-08-requisition-label-and-req-naming.md) | Show Material Request as Requisition with REQ- naming | In progress | `CP-S1-01` |
+| [US-VND-002-09](../stories/US-VND-002-09-cp-roles-and-department-requisitions.md) | Manage C&P roles and department requisitions | In progress | `CP-S1-01`, `CP-X02` |
+| [US-VND-002-10](../stories/US-VND-002-10-returned-requisition-amend.md) | Amend returned requisitions without a cancel step | In progress | `CP-S1-01` |
+| [US-VND-002-11](../stories/US-VND-002-11-console-action-log.md) | Show C&P action steps in the admin console | In progress | `CP-S1-01`, `CP-X02` |

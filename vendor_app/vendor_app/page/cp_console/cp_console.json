@@ -17,7 +17,16 @@
   {"role": "Vendor C&P Officer"},
   {"role": "Vendor Evaluator"},
   {"role": "Vendor Bid Opening Committee"},
-  {"role": "Vendor Bid Unsealer"}
+  {"role": "Vendor Bid Unsealer"},
+  {"role": "C&P Admin"},
+  {"role": "C&P Requisition"},
+  {"role": "C&P Approver"},
+  {"role": "C&P Officer"},
+  {"role": "C&P Evaluator"},
+  {"role": "C&P Committee"},
+  {"role": "C&P Unsealer"},
+  {"role": "C&P Switcher"},
+  {"role": "C&P Registration Approver"}
  ],
  "script": null,
  "standard": "Yes",

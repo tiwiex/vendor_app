@@ -5,7 +5,7 @@ frappe.ui.form.on("Vendor Settings", {
 	refresh(frm) {
 		style_vendor_access_control_grids(frm);
 		render_vendor_role_guide(frm);
-		if (!frm.is_dirty()) {
+		if (!frm.is_dirty() && !frm._vendor_console_users_synced) {
 			sync_vendor_console_users(frm, true);
 		}
 		render_vendor_access_summary(frm);
@@ -89,12 +89,18 @@ function sync_vendor_console_users(frm, quiet) {
 		frappe.msgprint(__("Please save or discard your current edits before refreshing console users."));
 		return;
 	}
+	if (frm._vendor_console_users_syncing) {
+		return;
+	}
+	frm._vendor_console_users_syncing = true;
 	return frappe.call({
 		method: "vendor_app.vendor_app.doctype.vendor_settings.vendor_settings.sync_vendor_console_users",
 		args: { add_only: 1 },
 		callback(r) {
-			const added = (r.message || {}).added || 0;
-			if (added) {
+			frm._vendor_console_users_syncing = false;
+			frm._vendor_console_users_synced = true;
+			const data = r.message || {};
+			if (data.added || data.changed) {
 				frm.reload_doc();
 				return;
 			}
@@ -104,6 +110,9 @@ function sync_vendor_console_users(frm, quiet) {
 					indicator: "green",
 				});
 			}
+		},
+		error() {
+			frm._vendor_console_users_syncing = false;
 		},
 	});
 }
@@ -164,13 +173,15 @@ function render_vendor_role_guide(frm) {
 	const field = frm.get_field("role_guide_html");
 	if (!field) return;
 	const roles = [
-		["Vendor C&P Officer", "Creates and manages RFQs, suppliers, and portal-user setup where the permission matrix allows it."],
-		["Vendor Evaluator", "Reviews supplier quotations and supplier information without automatically getting setup powers."],
-		["Vendor Bid Opening Committee", "Receives bid-opening tasks and participates in technical/commercial opening."],
-		["Vendor Bid Unsealer", "Operational bid-opening helper role for controlled bid unsealing."],
-		["Vendor User Switcher", "Can use C&P Console switch-user testing when enabled."],
-		["Requisition Approver", "Reviews submitted procurement requisitions before C&P converts them to RFQs."],
-		["Vendor Registration Approver", "Approves or rejects vendor registrations and issues Supplier portal access."],
+		["C&P Admin", "Manages C&P setup, roles, and procurement records across departments."],
+		["C&P Requisition", "Creates and follows requisitions for the employee's department only."],
+		["C&P Approver", "Reviews submitted procurement requisitions before C&P converts them to RFQs."],
+		["C&P Officer", "Creates and manages RFQs, suppliers, and portal-user setup where the permission matrix allows it."],
+		["C&P Evaluator", "Reviews supplier quotations and supplier information without automatically getting setup powers."],
+		["C&P Committee", "Receives bid-opening tasks and participates in technical/commercial opening."],
+		["C&P Unsealer", "Operational bid-opening helper role for controlled bid unsealing."],
+		["C&P Switcher", "Can use C&P Console switch-user testing when enabled."],
+		["C&P Registration Approver", "Approves or rejects vendor registrations and issues Supplier portal access."],
 	];
 	field.$wrapper.html(`
 		<div class="vendor-role-guide">

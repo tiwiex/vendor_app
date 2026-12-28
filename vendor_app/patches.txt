@@ -39,5 +39,8 @@ vendor_app.patches.add_bid_opening_notification_flag
 vendor_app.patches.add_technical_evaluation_fields
 vendor_app.patches.setup_technical_evaluation_workflow
 vendor_app.patches.set_requisition_naming_and_labels
+vendor_app.patches.setup_cp_roles_and_department_requisitions
+vendor_app.patches.amend_returned_requisitions
+vendor_app.patches.setup_cp_action_log
 # Requirement links depend on the DocTypes created by the setup patches above.
 vendor_app.patches.sync_vendor_requirements

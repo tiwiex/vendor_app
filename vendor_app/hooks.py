@@ -170,9 +170,11 @@ doctype_list_js = {
 
 permission_query_conditions = {
 	"Supplier Quotation": "vendor_app.vendor_app.doctype.supplier_quotation.supplier_quotation.get_permission_query_conditions",
+	"Material Request": "vendor_app.utils.requisition_access.get_permission_query_conditions",
 }
 has_permission = {
 	"Supplier Quotation": "vendor_app.vendor_app.doctype.supplier_quotation.supplier_quotation.has_permission",
+	"Material Request": "vendor_app.utils.requisition_access.has_permission",
 }
 
 # DocType Class
@@ -189,7 +191,14 @@ has_permission = {
 
 doc_events = {
 	"Material Request": {
-		"on_submit": "vendor_app.api.console.handle_material_request_submit"
+		"validate": "vendor_app.utils.requisition_access.set_requisition_department",
+		"after_insert": "vendor_app.utils.cp_action_log.handle_material_request_insert",
+		"on_submit": [
+			"vendor_app.api.console.handle_material_request_submit",
+			"vendor_app.utils.cp_action_log.handle_material_request_submit_log",
+		],
+		"on_cancel": "vendor_app.utils.cp_action_log.handle_material_request_cancel",
+		"on_update_after_submit": "vendor_app.utils.cp_action_log.handle_material_request_update_after_submit",
 	},
 	"Request for Quotation": {
 		"validate": "vendor_app.utils.supplier_portal.validate_unique_rfq_supplier_emails",

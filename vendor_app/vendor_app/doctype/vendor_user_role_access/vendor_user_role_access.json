@@ -9,12 +9,14 @@
   "user",
   "full_name",
   "access_roles",
+  "cp_admin",
+  "cp_requisition",
+  "cp_approver",
   "cp_officer",
   "evaluator",
   "bid_opening_committee",
   "bid_unsealer",
   "user_switcher",
-  "requisition_approver",
   "registration_approver"
  ],
  "fields": [
@@ -42,45 +44,61 @@
   },
   {
    "default": "0",
+   "fieldname": "cp_admin",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "C&P Admin"
+  },
+  {
+   "default": "0",
+   "fieldname": "cp_requisition",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "C&P Requisition"
+  },
+  {
+   "default": "0",
+   "fieldname": "cp_approver",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "C&P Approver"
+  },
+  {
+   "default": "0",
    "fieldname": "cp_officer",
    "fieldtype": "Check",
+   "in_list_view": 1,
    "label": "C&P Officer"
   },
   {
    "default": "0",
    "fieldname": "evaluator",
    "fieldtype": "Check",
-   "label": "Evaluator"
+   "label": "C&P Evaluator"
   },
   {
    "default": "0",
    "fieldname": "bid_opening_committee",
    "fieldtype": "Check",
-   "label": "Bid Opening Committee"
+   "label": "C&P Committee"
   },
   {
    "default": "0",
    "fieldname": "bid_unsealer",
    "fieldtype": "Check",
-   "label": "Bid Unsealer"
+   "label": "C&P Unsealer"
   },
   {
    "default": "0",
    "fieldname": "user_switcher",
    "fieldtype": "Check",
-   "label": "User Switcher"
-  },
-  {
-   "default": "0",
-   "fieldname": "requisition_approver",
-   "fieldtype": "Check",
-   "label": "Requisition Approver"
+   "label": "C&P Switcher"
   },
   {
    "default": "0",
    "fieldname": "registration_approver",
    "fieldtype": "Check",
-   "label": "Registration Approver"
+   "label": "C&P Registration Approver"
   }
  ],
  "istable": 1,
