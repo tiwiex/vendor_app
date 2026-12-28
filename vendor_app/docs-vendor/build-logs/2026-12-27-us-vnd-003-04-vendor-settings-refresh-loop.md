@@ -8,7 +8,7 @@
 | Epic | `EPIC-VND-003` |
 | Requirements | `CP-X02`, `CP-X04` |
 | Branch | `story/us-vnd-003-04-stop-vendor-settings-refresh-loop` |
-| Pull request | Not opened |
+| Pull request | https://github.com/tiwiex/vendor_app/pull/2 |
 | Status | In progress |
 
 ## Intended outcome

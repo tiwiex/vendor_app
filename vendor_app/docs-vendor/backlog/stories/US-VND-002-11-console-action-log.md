@@ -57,5 +57,5 @@
 
 ## Completion evidence
 
-- Pull request: Not opened
+- Pull request: https://github.com/tiwiex/vendor_app/pull/2
 - Verification summary: Development-site migrate created `CP Action Log` and backfilled 17 requisition steps. `vendor.cp@ingentia.test` opened C&P Console Action Log and saw the `REQ-2026-00001` return, cancel, and amend history. Adaora did not see Action Log. Focused unit tests passed. See [2026-12-28-us-vnd-002-11-console-action-log.md](../../build-logs/2026-12-28-us-vnd-002-11-console-action-log.md).

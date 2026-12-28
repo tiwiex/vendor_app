@@ -59,5 +59,5 @@
 
 ## Completion evidence
 
-- Pull request: Not opened
+- Pull request: https://github.com/tiwiex/vendor_app/pull/2
 - Verification summary: Vendor Settings showed the C&P role matrix, including C&P Admin, C&P Requisition, and the remaining C&P roles on the row form. Adaora saw only `REQ-2026-00001` and Dashboard/Requisition. `vendor.cp@ingentia.test` saw requisitions across departments and the full C&P Console. Adaora's console showed no supplier permission message.

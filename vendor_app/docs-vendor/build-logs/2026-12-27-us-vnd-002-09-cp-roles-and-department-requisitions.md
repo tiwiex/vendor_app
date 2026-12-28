@@ -8,7 +8,7 @@
 | Epic | `EPIC-VND-002` |
 | Requirements | `CP-S1-01`, `CP-X02` |
 | Branch | `story/us-vnd-002-09-cp-roles-and-department-requisitions` |
-| Pull request | Not opened |
+| Pull request | https://github.com/tiwiex/vendor_app/pull/2 |
 | Status | In progress |
 
 ## Intended outcome

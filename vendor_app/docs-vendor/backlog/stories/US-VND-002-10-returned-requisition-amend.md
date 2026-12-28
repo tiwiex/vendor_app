@@ -55,5 +55,5 @@
 
 ## Completion evidence
 
-- Pull request: Not opened
+- Pull request: https://github.com/tiwiex/vendor_app/pull/2
 - Verification summary: Development-site migrate converted returned `REQ-2026-00001` into cancelled original plus draft `REQ-2026-00001-1`. Impersonating Adaora, both console Open and the original URL opened the editable amendment with Submit and no Cancel. Focused unit tests passed. Browser resubmit is still pending so the quantity can be corrected. See [2026-12-28-us-vnd-002-10-returned-requisition-amend.md](../../build-logs/2026-12-28-us-vnd-002-10-returned-requisition-amend.md).

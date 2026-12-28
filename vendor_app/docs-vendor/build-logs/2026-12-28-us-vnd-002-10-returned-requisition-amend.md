@@ -8,7 +8,7 @@
 | Epic | `EPIC-VND-002` |
 | Requirements | `CP-S1-01` |
 | Branch | `story/us-vnd-002-10-returned-requisition-amend` |
-| Pull request | Not opened |
+| Pull request | https://github.com/tiwiex/vendor_app/pull/2 |
 | Status | In progress |
 
 ## Intended outcome
